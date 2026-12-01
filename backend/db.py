@@ -7,6 +7,11 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship,
 DATABASE_URL = os.environ.get("DATABASE_URL", "sqlite:///./data/pmis.db")
 if DATABASE_URL.startswith("postgres://"):
     DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql+psycopg://", 1)
+elif DATABASE_URL.startswith("postgresql://"):
+    DATABASE_URL = DATABASE_URL.replace("postgresql://", "postgresql+psycopg://", 1)
+elif DATABASE_URL.startswith("postgres\\://"):
+    DATABASE_URL = DATABASE_URL.replace("postgres\\://", "postgresql+psycopg://", 1)
+
 if DATABASE_URL.startswith("sqlite"):
     os.makedirs("data", exist_ok=True)
     engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})

@@ -1,6 +1,6 @@
 import os, secrets, time
 from collections import defaultdict
-from fastapi import FastAPI, HTTPException, UploadFile, File, Depends
+from fastapi import FastAPI, HTTPException, UploadFile, File, Depends, Header
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -181,3 +181,35 @@ def health():
 @app.get('/')
 def index(): return FileResponse(ROOT/'frontend'/'index.html')
 app.mount('/static',StaticFiles(directory=ROOT/'frontend'),name='static')
+
+
+class AdminResetBody(BaseModel):
+    user_id: str | None = None
+    password: str = Field(min_length=12)
+
+@app.post('/api/bootstrap/reset-admin')
+def reset_admin(body: AdminResetBody, reset_key: str = Header(..., alias='X-PMIS-Admin-Reset-Key')):
+    expected = os.environ.get('PMIS_ADMIN_RESET_KEY', '')
+    if not expected or not secrets.compare_digest(reset_key, expected):
+        raise HTTPException(403, "Invalid reset key.")
+
+    with SessionLocal.begin() as db:
+        admins = list(db.scalars(select(User).where(User.role == 'admin')).all())
+        if body.user_id:
+            uid = body.user_id.strip().upper()
+            admin = next((a for a in admins if a.user_id == uid), None)
+        elif len(admins) == 1:
+            admin = admins[0]
+            uid = admin.user_id
+        elif len(admins) == 0:
+            raise HTTPException(404, "No Admin account found.")
+        else:
+            raise HTTPException(409, "Multiple Admin accounts exist. Admin username is required.")
+
+        if not admin:
+            raise HTTPException(404, "Admin account not found.")
+        admin.password_hash = hash_password(body.password)
+        db.add(AuditLog(actor="system", action="admin.password.reset",
+                        entity_type="user", entity_id=uid))
+
+    return {"ok": True, "user_id": uid, "message": "Admin password reset successfully."}
