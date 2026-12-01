@@ -1,0 +1,183 @@
+import os, secrets, time
+from collections import defaultdict
+from fastapi import FastAPI, HTTPException, UploadFile, File, Depends
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+from sqlalchemy import select, func
+from sqlalchemy.orm import joinedload
+from db import (init_db, SessionLocal, User, VLE, Candidate, Application, StatusHistory,
+                ImportBatch, AuditLog, STAGES)
+from security import hash_password, verify_password, issue_token, current_user, admin_only
+from importer import parse_xlsx
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+app = FastAPI(title="PMIS V2", version="2.0.0")
+init_db()
+_failures = defaultdict(list)
+
+class LoginBody(BaseModel):
+    user_id: str | None = None
+    password: str | None = None
+    vle_id: str | None = None  # V1 UI compatibility
+    pin: str | None = None    # V1 UI compatibility
+class StatusBody(BaseModel): status: str; note: str | None = None
+class UserBody(BaseModel): user_id: str; password: str = Field(min_length=8); role: str; vle_id: str | None = None
+
+@app.post('/api/login')
+def login(body: LoginBody):
+    uid = (body.user_id or body.vle_id or "").strip().upper()
+    password = body.password if body.password is not None else (body.pin or "")
+    if not uid or not password: raise HTTPException(422, "User ID and password are required.")
+    now = time.time()
+    _failures[uid] = [x for x in _failures[uid] if x > now - 900]
+    if len(_failures[uid]) >= 5: raise HTTPException(429, "Too many attempts. Try again in 15 minutes.")
+    with SessionLocal() as db:
+        user = db.scalar(select(User).where(User.user_id == uid))
+        if not user or not user.active or not verify_password(password, user.password_hash):
+            _failures[uid].append(now); raise HTTPException(401, "User ID or password is incorrect.")
+        _failures.pop(uid, None)
+        return {"token": issue_token(user), "user_id": user.user_id, "vle_id": user.vle_id or user.user_id, "role": user.role}
+
+@app.get('/api/dashboard')
+def dashboard(vle: str | None = None, user=Depends(current_user)):
+    # Admin can inspect a selected VLE; VLE target is always derived from the session.
+    target = (vle or '').upper() if user['role'] == 'admin' else user['vle_id']
+    if not target: raise HTTPException(400, "Choose a VLE.")
+    with SessionLocal() as db:
+        v = db.get(VLE, target)
+        if not v: raise HTTPException(404, "VLE not found.")
+        candidates = db.scalars(select(Candidate).options(joinedload(Candidate.applications)).where(Candidate.vle_id == target)).unique().all()
+        apps = []
+        for c in candidates:
+            for a in c.applications:
+                apps.append({"candidate_id":c.candidate_id,"candidate_name":c.candidate_name,"internship_id":a.internship_id,
+                             "company_name":a.company_name,"status":a.status,"vle_id":c.vle_id,
+                             "vle_location":v.state,"vle_district":v.district,"project_code":c.project_code})
+        return {"vle":{"vle_id":v.vle_id,"location":v.state,"district":v.district},"stages":STAGES,"applications":apps}
+
+@app.get('/api/admin/overview')
+def overview(user=Depends(admin_only)):
+    with SessionLocal() as db:
+        candidates = db.scalars(select(Candidate).options(joinedload(Candidate.applications), joinedload(Candidate.vle))).unique().all()
+        apps=[]
+        for c in candidates:
+            for a in c.applications:
+                apps.append({"candidate_id":c.candidate_id,"candidate_name":c.candidate_name,"internship_id":a.internship_id,
+                             "company_name":a.company_name,"status":a.status,"vle_id":c.vle_id,
+                             "vle_location":c.vle.state if c.vle else None,"vle_district":c.vle.district if c.vle else None,
+                             "project_code":c.project_code})
+        return {"stages":STAGES,"applications":apps}
+
+@app.post('/api/admin/applications/{internship_id}/status')
+def update_status(internship_id: str, body: StatusBody, user=Depends(admin_only)):
+    if body.status not in STAGES: raise HTTPException(422, "Invalid internship stage.")
+    with SessionLocal.begin() as db:
+        app_row = db.scalar(select(Application).where(Application.internship_id == internship_id))
+        if not app_row: raise HTTPException(404, "Internship application not found.")
+        old = app_row.status; app_row.status = body.status
+        db.add(StatusHistory(application_id=app_row.id, old_status=old, new_status=body.status, changed_by=user['user_id'], note=body.note))
+        db.add(AuditLog(actor=user['user_id'], action="application.status.updated", entity_type="application", entity_id=internship_id, details=f"{old} -> {body.status}"))
+    return {"ok":True,"internship_id":internship_id,"status":body.status}
+
+@app.post('/api/admin/users')
+def create_user(body: UserBody, user=Depends(admin_only)):
+    uid=body.user_id.strip().upper()
+    if body.role not in ('admin','vle'): raise HTTPException(422,"Role must be admin or vle.")
+    if body.role == 'vle' and not body.vle_id: raise HTTPException(422,"VLE account must be linked to a VLE ID.")
+    with SessionLocal.begin() as db:
+        if db.get(User,uid): raise HTTPException(409,"User already exists.")
+        if body.role == 'vle' and not db.get(VLE,body.vle_id): raise HTTPException(404,"VLE does not exist. Import or create the VLE first.")
+        db.add(User(user_id=uid,password_hash=hash_password(body.password),role=body.role,vle_id=body.vle_id if body.role=='vle' else None))
+        db.add(AuditLog(actor=user['user_id'],action="user.created",entity_type="user",entity_id=uid))
+    return {"ok":True,"user_id":uid,"role":body.role}
+
+@app.post('/api/admin/import/preview')
+async def import_preview(file: UploadFile=File(...), user=Depends(admin_only)):
+    if not (file.filename or '').lower().endswith(('.xlsx','.xlsm')): raise HTTPException(415,"Upload an .xlsx workbook.")
+    data=await file.read()
+    if len(data)>10*1024*1024: raise HTTPException(413,"Maximum upload size is 10 MB.")
+    try: rows, errors, warnings=parse_xlsx(data)
+    except ValueError as e: raise HTTPException(400,str(e))
+    return {"filename":file.filename,"rows":len(rows),"candidates":len({r['candidate_id'] for r in rows}),"errors":errors,"warnings":warnings,
+            "preview":rows[:10],"valid":not errors}
+
+@app.post('/api/admin/import/commit')
+async def import_commit(file: UploadFile=File(...), user=Depends(admin_only)):
+    data=await file.read()
+    if len(data)>10*1024*1024: raise HTTPException(413,"Maximum upload size is 10 MB.")
+    try: rows, errors, warnings=parse_xlsx(data)
+    except ValueError as e: raise HTTPException(400,str(e))
+    if errors: raise HTTPException(422,detail={"message":"Import validation failed; no data changed.","errors":errors})
+    changed=0
+    with SessionLocal.begin() as db:
+        # Merge by Internship ID. Existing candidates cannot silently change VLE ownership.
+        for r in rows:
+            vle_id=r['vle_id']; state=r.get('state') or None; district=r.get('district') or None
+            v=db.get(VLE,vle_id)
+            if not v: v=VLE(vle_id=vle_id,state=state,district=district); db.add(v)
+            else: v.state=state or v.state; v.district=district or v.district
+            c=db.get(Candidate,r['candidate_id'])
+            if c and c.vle_id != vle_id: raise HTTPException(409, f"Candidate {r['candidate_id']} is already assigned to another VLE. Admin must reassign explicitly.")
+            if not c: c=Candidate(candidate_id=r['candidate_id'],candidate_name=r['candidate_name'],vle_id=vle_id,project_code=r.get('project_code') or None); db.add(c)
+            else: c.candidate_name=r['candidate_name']; c.project_code=r.get('project_code') or c.project_code
+            a=db.scalar(select(Application).where(Application.internship_id==r['internship_id']))
+            if a:
+                if a.candidate_id != r['candidate_id']: raise HTTPException(409,f"Internship ID {r['internship_id']} is already linked to another candidate.")
+                a.company_name=r.get('company_name') or a.company_name; a.status=r['status']
+            else: db.add(Application(internship_id=r['internship_id'],candidate_id=r['candidate_id'],company_name=r.get('company_name') or None,status=r['status']))
+            changed+=1
+        db.add(ImportBatch(filename=file.filename or 'upload.xlsx',mode='merge',rows_read=len(rows),rows_changed=changed,imported_by=user['user_id']))
+        db.add(AuditLog(actor=user['user_id'],action="excel.import.merge",entity_type="import",entity_id="pending",details=f"{changed} rows"))
+    return {"ok":True,"mode":"merge","rows_read":len(rows),"rows_changed":changed,"candidates":len({r['candidate_id'] for r in rows}),"warnings":warnings}
+
+
+@app.post('/api/admin/import')
+async def legacy_import(file: UploadFile=File(...), user=Depends(admin_only)):
+    # Compatibility route for the unchanged V1 frontend. Still validates and merges; never replaces.
+    data=await file.read()
+    if len(data)>10*1024*1024: raise HTTPException(413,"Maximum upload size is 10 MB.")
+    try: rows, errors, warnings=parse_xlsx(data)
+    except ValueError as e: raise HTTPException(400,str(e))
+    if errors: raise HTTPException(422,detail={"message":"Import validation failed; no data changed.","errors":errors})
+    changed=0
+    with SessionLocal.begin() as db:
+        for r in rows:
+            v=db.get(VLE,r['vle_id'])
+            if not v: v=VLE(vle_id=r['vle_id'],state=r.get('state') or None,district=r.get('district') or None); db.add(v)
+            else: v.state=r.get('state') or v.state; v.district=r.get('district') or v.district
+            c=db.get(Candidate,r['candidate_id'])
+            if c and c.vle_id != r['vle_id']: raise HTTPException(409,f"Candidate {r['candidate_id']} is already assigned to another VLE.")
+            if not c: c=Candidate(candidate_id=r['candidate_id'],candidate_name=r['candidate_name'],vle_id=r['vle_id'],project_code=r.get('project_code') or None); db.add(c)
+            else: c.candidate_name=r['candidate_name']; c.project_code=r.get('project_code') or c.project_code
+            a=db.scalar(select(Application).where(Application.internship_id==r['internship_id']))
+            if a:
+                if a.candidate_id != r['candidate_id']: raise HTTPException(409,f"Internship ID {r['internship_id']} is already linked to another candidate.")
+                a.company_name=r.get('company_name') or a.company_name; a.status=r['status']
+            else: db.add(Application(internship_id=r['internship_id'],candidate_id=r['candidate_id'],company_name=r.get('company_name') or None,status=r['status']))
+            changed+=1
+        db.add(ImportBatch(filename=file.filename or 'upload.xlsx',mode='merge',rows_read=len(rows),rows_changed=changed,imported_by=user['user_id']))
+        db.add(AuditLog(actor=user['user_id'],action="excel.import.merge",entity_type="import",entity_id="pending",details=f"{changed} rows"))
+    return {"rows":changed,"candidates":len({r['candidate_id'] for r in rows}),"vles":len({r['vle_id'] for r in rows}),"warnings":warnings}
+
+@app.post('/api/bootstrap/admin')
+def bootstrap_admin(body: UserBody, bootstrap_key: str):
+    expected=os.environ.get('PMIS_BOOTSTRAP_KEY','')
+    if not expected or not secrets.compare_digest(bootstrap_key,expected): raise HTTPException(403,"Invalid bootstrap key.")
+    if body.role != 'admin': raise HTTPException(422,"Bootstrap can create only an admin account.")
+    with SessionLocal.begin() as db:
+        if db.scalar(select(User).where(User.role=='admin')): raise HTTPException(409,"An admin account already exists; bootstrap is closed.")
+        uid=body.user_id.strip().upper()
+        if db.get(User,uid): raise HTTPException(409,"User ID already exists.")
+        db.add(User(user_id=uid,password_hash=hash_password(body.password),role='admin',vle_id=None))
+    return {"ok":True,"user_id":uid,"message":"Admin created. Remove PMIS_BOOTSTRAP_KEY from the environment now."}
+
+@app.get('/api/health')
+def health():
+    with SessionLocal() as db:
+        return {"ok":True,"candidates":db.scalar(select(func.count()).select_from(Candidate)),"applications":db.scalar(select(func.count()).select_from(Application))}
+
+@app.get('/')
+def index(): return FileResponse(ROOT/'frontend'/'index.html')
+app.mount('/static',StaticFiles(directory=ROOT/'frontend'),name='static')
