@@ -71,6 +71,7 @@ def main():
 
         # Then create/update login accounts.
         for csc_id, name, state, district, password in records:
+            db.flush()
             user = db.scalar(select(User).where(User.user_id == csc_id))
 
             if user is None:
