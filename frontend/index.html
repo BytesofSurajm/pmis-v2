@@ -373,7 +373,7 @@ const S = {lang: T[store.get("pmis.lang")] ? store.get("pmis.lang") : "en", toke
 const t = (k, vars={}) => String(T[S.lang][k] ?? T.en[k]).replace(/\{(\w+)\}/g, (_, v) => vars[v] ?? "");
 const stLabel = i => T[S.lang].st[i];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const stageIdx = s => Math.max(0, STAGE_KEYS.indexOf(s));
+const stageIdx = s => STAGE_KEYS.indexOf(s);
 const cv = i => `--c:var(--s${i+1});--cbg:var(--s${i+1}-bg)`;
 const initials = n => String(n||"?").split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join("").toUpperCase();
 const pct = (a,b) => b ? Math.round(a/b*100) : 0;
@@ -384,10 +384,19 @@ const app = $("#app");
 function groupCandidates(apps){
   const m = new Map();
   apps.forEach(a => { const c = m.get(a.candidate_id) || {id:a.candidate_id, name:a.candidate_name, vle_id:a.vle_id, state:a.vle_location, district:a.vle_district, project:a.project_code, apps:[]}; c.apps.push(a); m.set(a.candidate_id, c); });
-  return [...m.values()].map(c => { c.apps.sort((x,y)=>stageIdx(y.status)-stageIdx(x.status) || String(x.company_name).localeCompare(y.company_name)); c.best = stageIdx(c.apps[0].status); c.top = c.apps[0]; return c; });
+  return [...m.values()].map(c => {
+    c.apps.sort((x,y) => {
+      const xi = stageIdx(x.status), yi = stageIdx(y.status);
+      return yi-xi || String(x.company_name).localeCompare(y.company_name);
+    });
+    c.best = Math.max(-1, ...c.apps.map(a => stageIdx(a.status)));
+    c.top = c.apps[0];
+    return c;
+  });
 }
 function summarise(cands, apps){
-  const counts = STAGE_KEYS.map(()=>0); cands.forEach(c => counts[c.best]++);
+  const counts = STAGE_KEYS.map(()=>0);
+  cands.forEach(c => { if (c.best >= 0) counts[c.best]++; });
   return {counts, people:cands.length, records:apps.length, verified:counts[5], selected:counts[2]+counts[3]+counts[4], applied:counts[0]+counts[1]};
 }
 
@@ -511,15 +520,23 @@ const badge = i => `<span class="badge" style="${cv(i)}">${ic("s"+(i+1))}${stLab
 const track = (i, cls="") => `<span class="track ${cls}" aria-hidden="true" style="${cv(i)}">${STAGE_KEYS.map((_,j)=>`<i class="${j<=i?"on":""}"></i>`).join("")}</span>`;
 function appRow(a, isBest){
   const i = stageIdx(a.status);
-  return `<li class="app-row" style="${cv(i)}"><span class="top-line"><b>${esc(a.company_name)}</b>${isBest?`<span class="best">${t("furthest")}</span>`:""}</span>
-    <span class="top-line"><span class="mono">${esc(a.internship_id)}</span>${badge(i)}</span>${track(i,"sm")}</li>`;
+  const status = i >= 0 ? badge(i) : `<span class="badge">${esc(a.status||"Not Considered")}</span>`;
+  const progress = i >= 0 ? track(i,"sm") : "";
+  const source = a.source_status && a.source_status !== a.status
+    ? `<span class="tag">Source: ${esc(a.source_status)}</span>`
+    : "";
+
+  return `<li class="app-row"${i>=0?` style="${cv(i)}"`:""}>
+    <span class="top-line"><b>${esc(a.company_name)}</b>${isBest&&i>=0?`<span class="best">${t("furthest")}</span>`:""}</span>
+    <span class="top-line"><span class="mono">${esc(a.internship_id)}</span>${status}</span>
+    ${source}${progress}</li>`;
 }
 
 /* ---------- VLE dashboard ---------- */
 function renderDashboard(){
   const D = S.data, apps = D.applications, s = summarise(S.cands, apps);
   const coMap = new Map();
-  apps.forEach(a => { const k=a.company_name||"—"; const v=coMap.get(k)||{n:0,c:[0,0,0,0,0,0]}; v.n++; v.c[stageIdx(a.status)]++; coMap.set(k,v); });
+  apps.forEach(a => { const k=a.company_name||"—"; const v=coMap.get(k)||{n:0,c:[0,0,0,0,0,0]}; v.n++; const si=stageIdx(a.status); if(si>=0) v.c[si]++; coMap.set(k,v); });
   const cos = [...coMap.entries()].sort((a,b)=>b[1].n-a[1].n || a[0].localeCompare(b[0]));
   const shownCos = S.coAll ? cos : cos.slice(0,8);
   const projects = [...new Set(apps.map(a=>a.project_code).filter(Boolean))];
@@ -596,14 +613,14 @@ function renderList(){
   $("#active").innerHTML = `<span class="count">${t("showing",{n:list.length})}</span>${pills.length?pills.join(""):`<span class="hint">· ${t("everyone")}</span>`}`;
   $("#active").querySelectorAll("[data-clear]").forEach(b => b.addEventListener("click", () => { S.filter[b.dataset.clear] = null; refresh(); }));
   const q = f.q.trim().toLowerCase();
-  $("#cards").innerHTML = list.length ? list.map(c => { const i=c.best, k=S.cands.indexOf(c), multi=c.apps.length>1;
+  $("#cards").innerHTML = list.length ? list.map(c => { const i=c.best, vi=Math.max(0,i), k=S.cands.indexOf(c), multi=c.apps.length>1;
     const hit = q && c.apps.some(a=>a.internship_id.toLowerCase().includes(q)) && !c.top.internship_id.toLowerCase().includes(q);
-    return `<article class="card" style="${cv(i)}">
+    return `<article class="card" style="${cv(vi)}">
       <button class="card-open" data-k="${k}">
         <span class="row"><span class="av">${esc(initials(c.name))}</span>
           <span style="min-width:0;display:grid"><h3>${esc(c.name)}</h3><span class="cmp">${ic("building")}<span>${esc(c.top.company_name)}${multi?` +${c.apps.length-1}`:""}</span></span></span></span>
-        ${track(i)}
-        <span class="now">${badge(i)}<span class="hint">${t("step",{i:i+1})}</span></span>
+        ${i>=0?track(i):""}
+        <span class="now">${i>=0?`${badge(i)}<span class="hint">${t("step",{i:i+1})}</span>`:`<span class="badge">${esc(c.top.status||"Not Considered")}</span>`}</span>
         <span class="ids"><span>${t("candId")}</span><span class="mono">${esc(c.id)}</span><span>${t("internId")}</span><span class="mono">${esc(c.top.internship_id)}</span></span>
       </button>
       ${multi?`<details class="apps"${hit?" open":""}><summary>${t("nApps",{n:c.apps.length})}<span class="chev">${ic("chev")}</span></summary>
@@ -612,13 +629,13 @@ function renderList(){
   $("#cards").querySelectorAll(".card-open").forEach(b => b.addEventListener("click", () => openCandidate(S.cands[+b.dataset.k])));
 }
 function openCandidate(c){
-  const i = c.best, a = c.top;
+  const i = c.best, vi = Math.max(0,i), a = c.top;
   $("#dlgBody").innerHTML = `
-    <div class="dl-head" style="${cv(i)}"><span class="av">${esc(initials(c.name))}</span>
+    <div class="dl-head" style="${cv(vi)}"><span class="av">${esc(initials(c.name))}</span>
       <div style="min-width:0"><h2>${esc(c.name)}</h2><span class="hint mono">${t("candId")}: ${esc(c.id)}</span></div></div>
-    <h3>${t("furthest")}: ${esc(a.company_name)}</h3>
-    <ol class="steps">${STAGE_KEYS.map((_,j)=>`<li class="${j<i?"done":j===i?"cur":"up"}" style="${cv(i)}"><span class="d">${ic("s"+(j+1))}</span><span>${stLabel(j)}</span></li>`).join("")}</ol>
-    <p style="margin:0;font-weight:700;color:var(--s${i+1})">${i===VERIFIED?"✓ "+t("done"):t("next",{s:stLabel(i+1)})}</p>
+    ${i>=0?`<h3>${t("furthest")}: ${esc(a.company_name)}</h3>`:`<h3>${esc(a.status||"Not Considered")}</h3>`}
+    ${i>=0?`<ol class="steps">${STAGE_KEYS.map((_,j)=>`<li class="${j<i?"done":j===i?"cur":"up"}" style="${cv(i)}"><span class="d">${ic("s"+(j+1))}</span><span>${stLabel(j)}</span></li>`).join("")}</ol>
+    <p style="margin:0;font-weight:700;color:var(--s${i+1})">${i===VERIFIED?"✓ "+t("done"):t("next",{s:stLabel(i+1)})}</p>`:""}
     ${c.apps.length>1?`<h3>${t("allApps")} (${c.apps.length})</h3><ul class="dl-apps">${c.apps.map((x,j)=>appRow(x,j===0)).join("")}</ul>`:""}
     <div class="facts">
       <div><span>${t("internId")}</span><b class="mono">${esc(a.internship_id)}</b></div>
@@ -630,7 +647,7 @@ function openCandidate(c){
     <div class="dl-foot"><button class="btn" id="dSpeak">${ic("speak")} ${t("listen")}</button><button class="btn primary" id="dClose">${t("close")}</button></div>`;
   const d = $("#dlg");
   $("#dClose").onclick = () => d.close();
-  $("#dSpeak").onclick = () => speak(t("sayOne",{name:c.name,k:c.apps.length,s:stLabel(i),c:a.company_name}));
+  $("#dSpeak").onclick = () => speak(t("sayOne",{name:c.name,k:c.apps.length,s:i>=0?stLabel(i):(a.status||"Not Considered"),c:a.company_name}));
   d.onclick = e => { if (e.target === d) d.close(); };
   d.showModal ? d.showModal() : d.setAttribute("open","");
 }
@@ -645,9 +662,9 @@ function renderAdmin(){
   const cands = groupCandidates(apps), s = summarise(cands, apps);
   const vleCount = new Set(apps.map(a=>a.vle_id)).size;
   const level = !f.state ? "state" : !f.district ? "district" : null;
-  const groupBy = (key) => { const m = new Map(); cands.forEach(c => { const k = c[key]||"—"; const g = m.get(k)||{k, vles:new Set(), counts:[0,0,0,0,0,0], n:0}; g.vles.add(c.vle_id); g.counts[c.best]++; g.n++; m.set(k,g); }); return [...m.values()].sort((a,b)=>b.n-a.n); };
+  const groupBy = (key) => { const m = new Map(); cands.forEach(c => { const k = c[key]||"—"; const g = m.get(k)||{k, vles:new Set(), counts:[0,0,0,0,0,0], n:0}; g.vles.add(c.vle_id); if(c.best>=0) g.counts[c.best]++; g.n++; m.set(k,g); }); return [...m.values()].sort((a,b)=>b.n-a.n); };
   const areaRows = level ? groupBy(level) : [];
-  const vleRows = (() => { const m = new Map(); cands.forEach(c => { const g = m.get(c.vle_id)||{id:c.vle_id, state:c.state, district:c.district, counts:[0,0,0,0,0,0], n:0, apps:0}; g.counts[c.best]++; g.n++; g.apps+=c.apps.length; m.set(c.vle_id,g); }); return [...m.values()].sort((a,b)=>b.n-a.n); })();
+  const vleRows = (() => { const m = new Map(); cands.forEach(c => { const g = m.get(c.vle_id)||{id:c.vle_id, state:c.state, district:c.district, counts:[0,0,0,0,0,0], n:0, apps:0}; if(c.best>=0) g.counts[c.best]++; g.n++; g.apps+=c.apps.length; m.set(c.vle_id,g); }); return [...m.values()].sort((a,b)=>b.n-a.n); })();
   const scope = [f.district, f.state].filter(Boolean).join(", ") || "All states";
   const legend = `<div class="legend">${STAGE_KEYS.map((_,i)=>`<span style="${cv(i)}"><i></i>${stLabel(i)}</span>`).join("")}</div>`;
 

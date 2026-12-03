@@ -9,7 +9,7 @@ from sqlalchemy.orm import joinedload
 from db import (init_db, SessionLocal, User, VLE, Candidate, Application, StatusHistory,
                 ImportBatch, AuditLog, STAGES)
 from security import hash_password, verify_password, issue_token, current_user, admin_only
-from importer import parse_xlsx
+from importer import parse_xlsx, parse_csv
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -48,26 +48,55 @@ def dashboard(vle: str | None = None, user=Depends(current_user)):
     with SessionLocal() as db:
         v = db.get(VLE, target)
         if not v: raise HTTPException(404, "VLE not found.")
-        candidates = db.scalars(select(Candidate).options(joinedload(Candidate.applications)).where(Candidate.vle_id == target)).unique().all()
+        applications = db.scalars(
+            select(Application)
+            .options(joinedload(Application.candidate))
+            .where(Application.vle_id == target)
+        ).all()
         apps = []
-        for c in candidates:
-            for a in c.applications:
-                apps.append({"candidate_id":c.candidate_id,"candidate_name":c.candidate_name,"internship_id":a.internship_id,
-                             "company_name":a.company_name,"status":a.status,"vle_id":c.vle_id,
-                             "vle_location":v.state,"vle_district":v.district,"project_code":c.project_code})
+        for a in applications:
+            c = a.candidate
+            apps.append({
+                "candidate_id": c.candidate_id,
+                "candidate_name": c.candidate_name,
+                "internship_id": a.internship_id,
+                "company_name": a.company_name,
+                "status": a.status,
+                "source_status": a.source_status,
+                "vle_id": a.vle_id,
+                "vle_location": v.state,
+                "vle_district": v.district,
+                "project_code": c.project_code,
+            })
         return {"vle":{"vle_id":v.vle_id,"location":v.state,"district":v.district},"stages":STAGES,"applications":apps}
 
 @app.get('/api/admin/overview')
 def overview(user=Depends(admin_only)):
     with SessionLocal() as db:
-        candidates = db.scalars(select(Candidate).options(joinedload(Candidate.applications), joinedload(Candidate.vle))).unique().all()
-        apps=[]
-        for c in candidates:
-            for a in c.applications:
-                apps.append({"candidate_id":c.candidate_id,"candidate_name":c.candidate_name,"internship_id":a.internship_id,
-                             "company_name":a.company_name,"status":a.status,"vle_id":c.vle_id,
-                             "vle_location":c.vle.state if c.vle else None,"vle_district":c.vle.district if c.vle else None,
-                             "project_code":c.project_code})
+        applications = db.scalars(
+            select(Application).options(joinedload(Application.candidate))
+        ).all()
+        vle_ids = {a.vle_id for a in applications if a.vle_id}
+        vles = {
+            v.vle_id: v
+            for v in db.scalars(select(VLE).where(VLE.vle_id.in_(vle_ids))).all()
+        } if vle_ids else {}
+        apps = []
+        for a in applications:
+            c = a.candidate
+            v = vles.get(a.vle_id)
+            apps.append({
+                "candidate_id": c.candidate_id,
+                "candidate_name": c.candidate_name,
+                "internship_id": a.internship_id,
+                "company_name": a.company_name,
+                "status": a.status,
+                "source_status": a.source_status,
+                "vle_id": a.vle_id,
+                "vle_location": v.state if v else None,
+                "vle_district": v.district if v else None,
+                "project_code": c.project_code,
+            })
         return {"stages":STAGES,"applications":apps}
 
 @app.post('/api/admin/applications/{internship_id}/status')
@@ -93,12 +122,21 @@ def create_user(body: UserBody, user=Depends(admin_only)):
         db.add(AuditLog(actor=user['user_id'],action="user.created",entity_type="user",entity_id=uid))
     return {"ok":True,"user_id":uid,"role":body.role}
 
+def parse_upload(data, filename):
+    name = (filename or "").lower()
+    if name.endswith(".csv"):
+        return parse_csv(data)
+    if name.endswith((".xlsx", ".xlsm")):
+        return parse_xlsx(data)
+    raise HTTPException(415, "Upload a .csv, .xlsx, or .xlsm file.")
+
+
 @app.post('/api/admin/import/preview')
 async def import_preview(file: UploadFile=File(...), user=Depends(admin_only)):
-    if not (file.filename or '').lower().endswith(('.xlsx','.xlsm')): raise HTTPException(415,"Upload an .xlsx workbook.")
+    if not (file.filename or '').lower().endswith(('.csv','.xlsx','.xlsm')): raise HTTPException(415,"Upload a .csv, .xlsx, or .xlsm file.")
     data=await file.read()
     if len(data)>10*1024*1024: raise HTTPException(413,"Maximum upload size is 10 MB.")
-    try: rows, errors, warnings=parse_xlsx(data)
+    try: rows, errors, warnings=parse_upload(data, file.filename)
     except ValueError as e: raise HTTPException(400,str(e))
     return {"filename":file.filename,"rows":len(rows),"candidates":len({r['candidate_id'] for r in rows}),"errors":errors,"warnings":warnings,
             "preview":rows[:10],"valid":not errors}
@@ -107,7 +145,7 @@ async def import_preview(file: UploadFile=File(...), user=Depends(admin_only)):
 async def import_commit(file: UploadFile=File(...), user=Depends(admin_only)):
     data=await file.read()
     if len(data)>10*1024*1024: raise HTTPException(413,"Maximum upload size is 10 MB.")
-    try: rows, errors, warnings=parse_xlsx(data)
+    try: rows, errors, warnings=parse_upload(data, file.filename)
     except ValueError as e: raise HTTPException(400,str(e))
     if errors: raise HTTPException(422,detail={"message":"Import validation failed; no data changed.","errors":errors})
     changed=0
@@ -119,17 +157,17 @@ async def import_commit(file: UploadFile=File(...), user=Depends(admin_only)):
             if not v: v=VLE(vle_id=vle_id,state=state,district=district); db.add(v)
             else: v.state=state or v.state; v.district=district or v.district
             c=db.get(Candidate,r['candidate_id'])
-            if c and c.vle_id != vle_id: raise HTTPException(409, f"Candidate {r['candidate_id']} is already assigned to another VLE. Admin must reassign explicitly.")
             if not c: c=Candidate(candidate_id=r['candidate_id'],candidate_name=r['candidate_name'],vle_id=vle_id,project_code=r.get('project_code') or None); db.add(c)
             else: c.candidate_name=r['candidate_name']; c.project_code=r.get('project_code') or c.project_code
+            db.flush()
             a=db.scalar(select(Application).where(Application.internship_id==r['internship_id']))
             if a:
                 if a.candidate_id != r['candidate_id']: raise HTTPException(409,f"Internship ID {r['internship_id']} is already linked to another candidate.")
-                a.company_name=r.get('company_name') or a.company_name; a.status=r['status']
-            else: db.add(Application(internship_id=r['internship_id'],candidate_id=r['candidate_id'],company_name=r.get('company_name') or None,status=r['status']))
+                a.company_name=r.get('company_name') or a.company_name; a.status=r['status']; a.vle_id=r['vle_id']; a.source_status=r.get('source_status')
+            else: db.add(Application(internship_id=r['internship_id'],candidate_id=r['candidate_id'],vle_id=r['vle_id'],company_name=r.get('company_name') or None,status=r['status'],source_status=r.get('source_status')))
             changed+=1
         db.add(ImportBatch(filename=file.filename or 'upload.xlsx',mode='merge',rows_read=len(rows),rows_changed=changed,imported_by=user['user_id']))
-        db.add(AuditLog(actor=user['user_id'],action="excel.import.merge",entity_type="import",entity_id="pending",details=f"{changed} rows"))
+        db.add(AuditLog(actor=user['user_id'],action="applications.import.merge",entity_type="import",entity_id="pending",details=f"{changed} rows"))
     return {"ok":True,"mode":"merge","rows_read":len(rows),"rows_changed":changed,"candidates":len({r['candidate_id'] for r in rows}),"warnings":warnings}
 
 
@@ -138,7 +176,7 @@ async def legacy_import(file: UploadFile=File(...), user=Depends(admin_only)):
     # Compatibility route for the unchanged V1 frontend. Still validates and merges; never replaces.
     data=await file.read()
     if len(data)>10*1024*1024: raise HTTPException(413,"Maximum upload size is 10 MB.")
-    try: rows, errors, warnings=parse_xlsx(data)
+    try: rows, errors, warnings=parse_upload(data, file.filename)
     except ValueError as e: raise HTTPException(400,str(e))
     if errors: raise HTTPException(422,detail={"message":"Import validation failed; no data changed.","errors":errors})
     changed=0
@@ -148,17 +186,17 @@ async def legacy_import(file: UploadFile=File(...), user=Depends(admin_only)):
             if not v: v=VLE(vle_id=r['vle_id'],state=r.get('state') or None,district=r.get('district') or None); db.add(v)
             else: v.state=r.get('state') or v.state; v.district=r.get('district') or v.district
             c=db.get(Candidate,r['candidate_id'])
-            if c and c.vle_id != r['vle_id']: raise HTTPException(409,f"Candidate {r['candidate_id']} is already assigned to another VLE.")
             if not c: c=Candidate(candidate_id=r['candidate_id'],candidate_name=r['candidate_name'],vle_id=r['vle_id'],project_code=r.get('project_code') or None); db.add(c)
             else: c.candidate_name=r['candidate_name']; c.project_code=r.get('project_code') or c.project_code
+            db.flush()
             a=db.scalar(select(Application).where(Application.internship_id==r['internship_id']))
             if a:
                 if a.candidate_id != r['candidate_id']: raise HTTPException(409,f"Internship ID {r['internship_id']} is already linked to another candidate.")
-                a.company_name=r.get('company_name') or a.company_name; a.status=r['status']
-            else: db.add(Application(internship_id=r['internship_id'],candidate_id=r['candidate_id'],company_name=r.get('company_name') or None,status=r['status']))
+                a.company_name=r.get('company_name') or a.company_name; a.status=r['status']; a.vle_id=r['vle_id']; a.source_status=r.get('source_status')
+            else: db.add(Application(internship_id=r['internship_id'],candidate_id=r['candidate_id'],vle_id=r['vle_id'],company_name=r.get('company_name') or None,status=r['status'],source_status=r.get('source_status')))
             changed+=1
         db.add(ImportBatch(filename=file.filename or 'upload.xlsx',mode='merge',rows_read=len(rows),rows_changed=changed,imported_by=user['user_id']))
-        db.add(AuditLog(actor=user['user_id'],action="excel.import.merge",entity_type="import",entity_id="pending",details=f"{changed} rows"))
+        db.add(AuditLog(actor=user['user_id'],action="applications.import.merge",entity_type="import",entity_id="pending",details=f"{changed} rows"))
     return {"rows":changed,"candidates":len({r['candidate_id'] for r in rows}),"vles":len({r['vle_id'] for r in rows}),"warnings":warnings}
 
 @app.post('/api/bootstrap/admin')

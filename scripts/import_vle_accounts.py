@@ -8,6 +8,7 @@ Passwords are hashed before storage. This script never prints passwords.
 import sys
 from pathlib import Path
 from openpyxl import load_workbook
+from sqlalchemy import select
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
@@ -55,7 +56,9 @@ def main():
 
     init_db()
     created, updated = 0, 0
+
     with SessionLocal.begin() as db:
+        # First create/update all VLE master records.
         for csc_id, name, state, district, password in records:
             vle = db.get(VLE, csc_id)
             if vle is None:
@@ -63,15 +66,30 @@ def main():
             else:
                 vle.name, vle.state, vle.district = name, state, district
 
-            user = db.get(User, csc_id)
+        # Ensure VLE rows exist before creating accounts that reference them.
+        db.flush()
+
+        # Then create/update login accounts.
+        for csc_id, name, state, district, password in records:
+            user = db.scalar(select(User).where(User.user_id == csc_id))
+
             if user is None:
-                db.add(User(user_id=csc_id, password_hash=hash_password(password), role="vle", vle_id=csc_id, active=True))
+                db.add(User(
+                    user_id=csc_id,
+                    password_hash=hash_password(password),
+                    role="vle",
+                    vle_id=csc_id,
+                    active=True
+                ))
                 created += 1
             else:
-                if user.role != "vle" or (user.vle_id not in (None, csc_id)):
-                    raise SystemExit(f"Account {csc_id} exists with a conflicting role or VLE assignment.")
+                if user.role != "vle" or user.vle_id not in (None, csc_id):
+                    raise SystemExit(
+                        f"Account {csc_id} exists with a conflicting role or VLE assignment."
+                    )
                 user.password_hash = hash_password(password)
                 user.role, user.vle_id, user.active = "vle", csc_id, True
+
                 updated += 1
 
     print(f"VLE import complete. Accounts created: {created}; existing accounts updated: {updated}; total processed: {len(records)}.")

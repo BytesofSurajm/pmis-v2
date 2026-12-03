@@ -65,8 +65,10 @@ class Application(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     internship_id: Mapped[str] = mapped_column(String(100), unique=True, index=True)
     candidate_id: Mapped[str] = mapped_column(ForeignKey("candidates.candidate_id"), index=True)
+    vle_id: Mapped[str | None] = mapped_column(ForeignKey("vles.vle_id"), index=True, nullable=True)
     company_name: Mapped[str | None] = mapped_column(String(200))
     status: Mapped[str] = mapped_column(String(50))
+    source_status: Mapped[str | None] = mapped_column(String(100), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
     candidate: Mapped[Candidate] = relationship(back_populates="applications")
@@ -105,6 +107,33 @@ Index("ix_candidates_vle_candidate", Candidate.vle_id, Candidate.candidate_id)
 
 def init_db():
     Base.metadata.create_all(engine)
+
+    # Add source_status to existing databases (SQLite and PostgreSQL).
+    columns = {col["name"] for col in inspect(engine).get_columns("applications")}
+    if "source_status" not in columns:
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE applications ADD COLUMN source_status VARCHAR(100)"))
+
+    # Add application-level VLE assignment and backfill existing records.
+    columns = {col["name"] for col in inspect(engine).get_columns("applications")}
+    if "vle_id" not in columns:
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE applications ADD COLUMN vle_id VARCHAR(80)"))
+
+    with engine.begin() as conn:
+        conn.execute(text("""
+            UPDATE applications
+            SET vle_id = (
+                SELECT candidates.vle_id
+                FROM candidates
+                WHERE candidates.candidate_id = applications.candidate_id
+            )
+            WHERE vle_id IS NULL
+        """))
+        conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_applications_vle_id ON applications (vle_id)"
+        ))
+
     # Lightweight SQLite migration for existing local V2 databases.
     if engine.dialect.name == "sqlite":
         columns = {col["name"] for col in inspect(engine).get_columns("vles")}
