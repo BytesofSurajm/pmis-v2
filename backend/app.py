@@ -169,7 +169,7 @@ def bootstrap_admin(body: UserBody, bootstrap_key: str):
     with SessionLocal.begin() as db:
         if db.scalar(select(User).where(User.role=='admin')): raise HTTPException(409,"An admin account already exists; bootstrap is closed.")
         uid=body.user_id.strip().upper()
-        if db.get(User,uid): raise HTTPException(409,"User ID already exists.")
+        if db.scalar(select(User).where(User.user_id == uid)): raise HTTPException(409,"User ID already exists.")
         db.add(User(user_id=uid,password_hash=hash_password(body.password),role='admin',vle_id=None))
     return {"ok":True,"user_id":uid,"message":"Admin created. Remove PMIS_BOOTSTRAP_KEY from the environment now."}
 
