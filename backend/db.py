@@ -63,7 +63,7 @@ class Candidate(Base):
 class Application(Base):
     __tablename__ = "applications"
     id: Mapped[int] = mapped_column(primary_key=True)
-    internship_id: Mapped[str] = mapped_column(String(100), unique=True, index=True)
+    internship_id: Mapped[str] = mapped_column(String(100), index=True)
     candidate_id: Mapped[str] = mapped_column(ForeignKey("candidates.candidate_id"), index=True)
     vle_id: Mapped[str | None] = mapped_column(ForeignKey("vles.vle_id"), index=True, nullable=True)
     company_name: Mapped[str | None] = mapped_column(String(200))
@@ -104,6 +104,7 @@ class AuditLog(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 Index("ix_candidates_vle_candidate", Candidate.vle_id, Candidate.candidate_id)
+Index("uq_applications_internship_candidate", Application.internship_id, Application.candidate_id, unique=True)
 
 def init_db():
     Base.metadata.create_all(engine)
@@ -132,6 +133,51 @@ def init_db():
         """))
         conn.execute(text(
             "CREATE INDEX IF NOT EXISTS ix_applications_vle_id ON applications (vle_id)"
+        ))
+
+    # Support multiple candidates sharing one internship ID.
+    inspector = inspect(engine)
+    old_index_name = "ix_applications_internship_id"
+
+    # PostgreSQL may implement the old uniqueness rule as a constraint.
+    unique_constraints = inspector.get_unique_constraints("applications")
+    old_constraint = next(
+        (
+            item for item in unique_constraints
+            if item.get("column_names") == ["internship_id"]
+        ),
+        None,
+    )
+
+    with engine.begin() as conn:
+        if old_constraint and engine.dialect.name == "postgresql":
+            preparer = engine.dialect.identifier_preparer
+            constraint_name = preparer.quote(old_constraint["name"])
+            conn.execute(text(
+                f"ALTER TABLE applications DROP CONSTRAINT {constraint_name}"
+            ))
+        else:
+            indexes = inspector.get_indexes("applications")
+            old_unique = next(
+                (
+                    idx for idx in indexes
+                    if idx["name"] == old_index_name and idx.get("unique")
+                ),
+                None,
+            )
+            if old_unique:
+                conn.execute(text(
+                    "DROP INDEX IF EXISTS ix_applications_internship_id"
+                ))
+
+        conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_applications_internship_id "
+            "ON applications (internship_id)"
+        ))
+        conn.execute(text(
+            "CREATE UNIQUE INDEX IF NOT EXISTS "
+            "uq_applications_internship_candidate "
+            "ON applications (internship_id, candidate_id)"
         ))
 
     # Lightweight SQLite migration for existing local V2 databases.

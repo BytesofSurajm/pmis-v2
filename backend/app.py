@@ -103,8 +103,17 @@ def overview(user=Depends(admin_only)):
 def update_status(internship_id: str, body: StatusBody, user=Depends(admin_only)):
     if body.status not in STAGES: raise HTTPException(422, "Invalid internship stage.")
     with SessionLocal.begin() as db:
-        app_row = db.scalar(select(Application).where(Application.internship_id == internship_id))
-        if not app_row: raise HTTPException(404, "Internship application not found.")
+        matches = db.scalars(
+            select(Application).where(Application.internship_id == internship_id)
+        ).all()
+        if not matches:
+            raise HTTPException(404, "Internship application not found.")
+        if len(matches) > 1:
+            raise HTTPException(
+                409,
+                "Multiple candidates share this internship ID. A candidate-specific application ID is required."
+            )
+        app_row = matches[0]
         old = app_row.status; app_row.status = body.status
         db.add(StatusHistory(application_id=app_row.id, old_status=old, new_status=body.status, changed_by=user['user_id'], note=body.note))
         db.add(AuditLog(actor=user['user_id'], action="application.status.updated", entity_type="application", entity_id=internship_id, details=f"{old} -> {body.status}"))
@@ -150,7 +159,7 @@ async def import_commit(file: UploadFile=File(...), user=Depends(admin_only)):
     if errors: raise HTTPException(422,detail={"message":"Import validation failed; no data changed.","errors":errors})
     changed=0
     with SessionLocal.begin() as db:
-        # Merge by Internship ID. Existing candidates cannot silently change VLE ownership.
+        # Merge by internship ID + candidate ID.
         for r in rows:
             vle_id=r['vle_id']; state=r.get('state') or None; district=r.get('district') or None
             v=db.get(VLE,vle_id)
@@ -160,9 +169,11 @@ async def import_commit(file: UploadFile=File(...), user=Depends(admin_only)):
             if not c: c=Candidate(candidate_id=r['candidate_id'],candidate_name=r['candidate_name'],vle_id=vle_id,project_code=r.get('project_code') or None); db.add(c)
             else: c.candidate_name=r['candidate_name']; c.project_code=r.get('project_code') or c.project_code
             db.flush()
-            a=db.scalar(select(Application).where(Application.internship_id==r['internship_id']))
+            a=db.scalar(select(Application).where(
+                Application.internship_id == r['internship_id'],
+                Application.candidate_id == r['candidate_id']
+            ))
             if a:
-                if a.candidate_id != r['candidate_id']: raise HTTPException(409,f"Internship ID {r['internship_id']} is already linked to another candidate.")
                 a.company_name=r.get('company_name') or a.company_name; a.status=r['status']; a.vle_id=r['vle_id']; a.source_status=r.get('source_status')
             else: db.add(Application(internship_id=r['internship_id'],candidate_id=r['candidate_id'],vle_id=r['vle_id'],company_name=r.get('company_name') or None,status=r['status'],source_status=r.get('source_status')))
             changed+=1
@@ -189,9 +200,11 @@ async def legacy_import(file: UploadFile=File(...), user=Depends(admin_only)):
             if not c: c=Candidate(candidate_id=r['candidate_id'],candidate_name=r['candidate_name'],vle_id=r['vle_id'],project_code=r.get('project_code') or None); db.add(c)
             else: c.candidate_name=r['candidate_name']; c.project_code=r.get('project_code') or c.project_code
             db.flush()
-            a=db.scalar(select(Application).where(Application.internship_id==r['internship_id']))
+            a=db.scalar(select(Application).where(
+                Application.internship_id == r['internship_id'],
+                Application.candidate_id == r['candidate_id']
+            ))
             if a:
-                if a.candidate_id != r['candidate_id']: raise HTTPException(409,f"Internship ID {r['internship_id']} is already linked to another candidate.")
                 a.company_name=r.get('company_name') or a.company_name; a.status=r['status']; a.vle_id=r['vle_id']; a.source_status=r.get('source_status')
             else: db.add(Application(internship_id=r['internship_id'],candidate_id=r['candidate_id'],vle_id=r['vle_id'],company_name=r.get('company_name') or None,status=r['status'],source_status=r.get('source_status')))
             changed+=1

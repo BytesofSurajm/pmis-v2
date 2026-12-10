@@ -109,9 +109,12 @@ def parse_table(table):
 
         seen = set()
         for rec in rows:
-            key = rec["internship_id"]
+            key = (rec["internship_id"], rec["candidate_id"])
             if key in seen:
-                errors.append(f"Duplicate Internship ID: {key}")
+                errors.append(
+                    f"Duplicate application: internship {key[0]} "
+                    f"and candidate {key[1]}"
+                )
             seen.add(key)
 
         return rows, errors, warnings
