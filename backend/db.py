@@ -24,7 +24,7 @@ class Base(DeclarativeBase): pass
 STAGES = ["Applied", "Shortlisted", "Selected", "Offer Letter Received", "Offer Letter Accepted", "Joining Verified"]
 ALIASES = {"accepted":"Selected", "joined":"Joining Verified", "joining verified":"Joining Verified",
            "offer letter received":"Offer Letter Received", "offer letter accepted":"Offer Letter Accepted",
-           "short listed":"Shortlisted"}
+           "short listed":"Shortlisted", "selected by hr":"Selected"}
 def normalise_status(value):
     v = " ".join(str(value or "").split())
     for stage in STAGES:
