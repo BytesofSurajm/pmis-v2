@@ -125,7 +125,7 @@ def create_user(body: UserBody, user=Depends(admin_only)):
     if body.role not in ('admin','vle'): raise HTTPException(422,"Role must be admin or vle.")
     if body.role == 'vle' and not body.vle_id: raise HTTPException(422,"VLE account must be linked to a VLE ID.")
     with SessionLocal.begin() as db:
-        if db.get(User,uid): raise HTTPException(409,"User already exists.")
+        if db.scalar(select(User).where(User.user_id == uid)): raise HTTPException(409,"User already exists.")
         if body.role == 'vle' and not db.get(VLE,body.vle_id): raise HTTPException(404,"VLE does not exist. Import or create the VLE first.")
         db.add(User(user_id=uid,password_hash=hash_password(body.password),role=body.role,vle_id=body.vle_id if body.role=='vle' else None))
         db.add(AuditLog(actor=user['user_id'],action="user.created",entity_type="user",entity_id=uid))
