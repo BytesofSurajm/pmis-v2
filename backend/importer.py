@@ -35,6 +35,7 @@ NON_STAGE_STATUSES = {
     "not considered": "Not Considered",
     "not considered by company": "Not Considered by Company",
     "offer rejected by candidate": "Rejected",
+    "rejected by hr": "Rejected",
 }
 
 
