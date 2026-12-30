@@ -31,14 +31,6 @@ REQUIRED = {
     "vle_id",
 }
 
-NON_STAGE_STATUSES = {
-    "not considered": "Not Considered",
-    "not considered by company": "Not Considered by Company",
-    "offer rejected by candidate": "Rejected",
-    "rejected by hr": "Rejected",
-}
-
-
 def clean(value):
     if value is None:
         return ""
@@ -86,19 +78,13 @@ def parse_table(table):
 
             rec["vle_id"] = rec["vle_id"].upper()
 
-            # Preserve the original status exactly as supplied (trimmed).
+            # Preserve the original PMIS status for admin traceability.
             source_status = rec["status"]
             rec["source_status"] = source_status
 
             stage = normalise_status(source_status)
-
-            if source_status.casefold() == "applied by candidate":
-                stage = "Applied"
-
             if stage:
                 rec["status"] = stage
-            elif source_status.casefold() in NON_STAGE_STATUSES:
-                rec["status"] = NON_STAGE_STATUSES[source_status.casefold()]
             else:
                 errors.append(
                     f"Row {line}: unknown status '{source_status}'"

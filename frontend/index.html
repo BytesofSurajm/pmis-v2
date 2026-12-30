@@ -259,6 +259,19 @@ td .sbar{height:12px;margin:0;min-width:140px}
   .cards{grid-template-columns:1fr}
 }
 @media (prefers-reduced-motion:no-preference){ .card-open,.co{transition:background .15s} }
+
+.status-card{
+  display:grid;gap:5px;align-content:start;text-align:left;
+  background:var(--surface);border:2px solid var(--line);
+  border-top:5px solid var(--c);border-radius:var(--r);
+  padding:14px;color:var(--ink);cursor:pointer;min-width:0;
+}
+.status-card b{font-family:var(--f-display);font-size:36px;line-height:1}
+.status-card span{font-weight:700}
+.status-card small{color:var(--muted)}
+.status-card[aria-pressed="true"]{outline:3px solid var(--c);background:var(--cbg)}
+.status-card:hover{transform:translateY(-1px)}
+@media(max-width:650px){.status-card{padding:10px}.status-card b{font-size:28px}}
 </style>
 </head>
 <body>
@@ -279,8 +292,7 @@ td .sbar{height:12px;margin:0;min-width:140px}
 "use strict";
 /* ---------- config ---------- */
 const DEMO = window.PMIS_DEMO || null;   // embedded data -> demo mode (no server)
-const STAGE_KEYS = ["Applied","Shortlisted","Selected","Offer Letter Received","Offer Letter Accepted","Joining Verified"];
-const VERIFIED = 5;
+const STAGE_KEYS = ["Applied","Selected","Rejected"];
 const ICONS = {
   s1:'<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/><path d="M10 13h6M10 17h4"/>',
   s2:'<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2"/><circle cx="5" cy="18" r="1"/>',
@@ -314,7 +326,7 @@ const T = {
   updated:"Data updated",nApps:"{n} internship applications",allApps:"All applications",furthest:"Furthest",
   say:"Namaste. {n} candidates applied through you. Joining verified: {j}. Selected, not yet joined: {o}. Applied to internships: {a}.",
   sayOne:"{name}. {k} applications. Furthest step: {s}, at {c}.",
-  st:["Applied","Shortlisted","Selected","Offer letter received","Offer letter accepted","Joining verified"]},
+  st:["Applied for Internship","Selected","Rejected"]},
  hi:{name:"हिं",speech:"hi-IN",sub:"VLE डैशबोर्ड",landEyebrow:"PMIS – CSC प्रोजेक्ट",landTitle:"VLE डैशबोर्ड",
   landText:"आपके CSC के माध्यम से आवेदन करने वाले हर उम्मीदवार की इंटर्नशिप स्थिति देखें।",
   vleLabel:"VLE ID",pinLabel:"पासवर्ड / PIN",open:"लॉग इन करें",demoHint:"सैंपल डेटा। आज़माने के लिए कोई ID दबाएँ:",adminTry:"एडमिन",
@@ -330,7 +342,7 @@ const T = {
   updated:"डेटा अपडेट",nApps:"{n} इंटर्नशिप आवेदन",allApps:"सभी आवेदन",furthest:"सबसे आगे",
   say:"नमस्ते। {n} उम्मीदवारों ने आपके माध्यम से आवेदन किया। जॉइनिंग सत्यापित: {j}। चयनित, अभी जॉइन नहीं: {o}। इंटर्नशिप के लिए आवेदन: {a}।",
   sayOne:"{name}. {k} आवेदन. सबसे आगे का कदम: {s}, {c} में.",
-  st:["आवेदन किया","शॉर्टलिस्ट","चयनित","ऑफ़र लेटर मिला","ऑफ़र लेटर स्वीकार किया","जॉइनिंग सत्यापित"]},
+  st:["इंटर्नशिप के लिए आवेदन","चयनित","अस्वीकृत"]},
  kn:{name:"ಕ",speech:"kn-IN",sub:"VLE ಡ್ಯಾಶ್‌ಬೋರ್ಡ್",landEyebrow:"PMIS – CSC ಯೋಜನೆ",landTitle:"VLE ಡ್ಯಾಶ್‌ಬೋರ್ಡ್",
   landText:"ನಿಮ್ಮ CSC ಮೂಲಕ ಅರ್ಜಿ ಸಲ್ಲಿಸಿದ ಪ್ರತಿ ಅಭ್ಯರ್ಥಿಯ ಇಂಟರ್ನ್‌ಶಿಪ್ ಸ್ಥಿತಿಯನ್ನು ನೋಡಿ.",
   vleLabel:"VLE ID",pinLabel:"ಪಾಸ್‌ವರ್ಡ್ / PIN",open:"ಲಾಗಿನ್ ಮಾಡಿ",demoHint:"ಮಾದರಿ ಡೇಟಾ. ಪ್ರಯತ್ನಿಸಲು ಒಂದು ID ಒತ್ತಿ:",adminTry:"ಆಡ್ಮಿನ್",
@@ -346,7 +358,7 @@ const T = {
   updated:"ಡೇಟಾ ನವೀಕರಣ",nApps:"{n} ಇಂಟರ್ನ್‌ಶಿಪ್ ಅರ್ಜಿಗಳು",allApps:"ಎಲ್ಲಾ ಅರ್ಜಿಗಳು",furthest:"ಅತ್ಯಂತ ಮುಂದೆ",
   say:"ನಮಸ್ಕಾರ. {n} ಅಭ್ಯರ್ಥಿಗಳು ನಿಮ್ಮ ಮೂಲಕ ಅರ್ಜಿ ಸಲ್ಲಿಸಿದ್ದಾರೆ. ಸೇರ್ಪಡೆ ದೃಢೀಕರಿಸಲಾಗಿದೆ: {j}. ಆಯ್ಕೆಯಾಗಿದೆ, ಇನ್ನೂ ಸೇರಿಲ್ಲ: {o}. ಇಂಟರ್ನ್‌ಶಿಪ್‌ಗೆ ಅರ್ಜಿ: {a}.",
   sayOne:"{name}. {k} ಅರ್ಜಿಗಳು. ಅತ್ಯಂತ ಮುಂದಿನ ಹಂತ: {s}, {c}.",
-  st:["ಅರ್ಜಿ ಸಲ್ಲಿಸಲಾಗಿದೆ","ಶಾರ್ಟ್‌ಲಿಸ್ಟ್","ಆಯ್ಕೆಯಾಗಿದೆ","ಆಫರ್ ಲೆಟರ್ ಬಂದಿದೆ","ಆಫರ್ ಲೆಟರ್ ಒಪ್ಪಿದ್ದಾರೆ","ಸೇರ್ಪಡೆ ದೃಢೀಕರಿಸಲಾಗಿದೆ"]},
+  st:["ಇಂಟರ್ನ್‌ಶಿಪ್‌ಗೆ ಅರ್ಜಿ","ಆಯ್ಕೆ","ತಿರಸ್ಕರಿಸಲಾಗಿದೆ"]},
  mr:{name:"मरा",speech:"mr-IN",sub:"VLE डॅशबोर्ड",landEyebrow:"PMIS – CSC प्रकल्प",landTitle:"VLE डॅशबोर्ड",
   landText:"तुमच्या CSC मार्फत अर्ज केलेल्या प्रत्येक उमेदवाराची इंटर्नशिप स्थिती पहा.",
   vleLabel:"VLE ID",pinLabel:"पासवर्ड / PIN",open:"लॉग इन करा",demoHint:"नमुना डेटा. वापरून पाहण्यासाठी एक ID दाबा:",adminTry:"ॲडमिन",
@@ -362,7 +374,7 @@ const T = {
   updated:"डेटा अपडेट",nApps:"{n} इंटर्नशिप अर्ज",allApps:"सर्व अर्ज",furthest:"सर्वात पुढे",
   say:"नमस्कार. {n} उमेदवारांनी तुमच्यामार्फत अर्ज केला. जॉइनिंग पडताळले: {j}. निवड झाली, अजून रुजू नाही: {o}. इंटर्नशिपसाठी अर्ज: {a}.",
   sayOne:"{name}. {k} अर्ज. सर्वात पुढचा टप्पा: {s}, {c}.",
-  st:["अर्ज केला","शॉर्टलिस्ट","निवड झाली","ऑफर लेटर मिळाले","ऑफर लेटर स्वीकारले","जॉइनिंग पडताळले"]}
+  st:["इंटर्नशिपसाठी अर्ज","निवड","नाकारले"]}
 };
 
 /* ---------- state + helpers ---------- */
@@ -373,7 +385,14 @@ const S = {lang: T[store.get("pmis.lang")] ? store.get("pmis.lang") : "en", toke
 const t = (k, vars={}) => String(T[S.lang][k] ?? T.en[k]).replace(/\{(\w+)\}/g, (_, v) => vars[v] ?? "");
 const stLabel = i => T[S.lang].st[i];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const stageIdx = s => STAGE_KEYS.indexOf(s);
+const canonicalStatus = value => {
+  const v = String(value || "").trim().toLowerCase().replace(/\s+/g," ");
+  if (["applied","applied by candidate","waitlisted by hr"].includes(v)) return "Applied";
+  if (["shortlisted","short listed","selected","selected by hr","offer letter received","offer letter accepted","accepted","joining verified","joined"].includes(v)) return "Selected";
+  if (["rejected","rejected by hr","offer rejected by candidate","not considered","not considered by company","offer lapsed"].includes(v)) return "Rejected";
+  return value || "Unknown";
+};
+const stageIdx = s => STAGE_KEYS.indexOf(canonicalStatus(s));
 const cv = i => `--c:var(--s${i+1});--cbg:var(--s${i+1}-bg)`;
 const initials = n => String(n||"?").split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join("").toUpperCase();
 const pct = (a,b) => b ? Math.round(a/b*100) : 0;
@@ -383,21 +402,33 @@ const app = $("#app");
 /* group application rows into candidates; each candidate is shown at their furthest step */
 function groupCandidates(apps){
   const m = new Map();
-  apps.forEach(a => { const c = m.get(a.candidate_id) || {id:a.candidate_id, name:a.candidate_name, vle_id:a.vle_id, state:a.vle_location, district:a.vle_district, project:a.project_code, apps:[]}; c.apps.push(a); m.set(a.candidate_id, c); });
+  apps.forEach(a => {
+    const c = m.get(a.candidate_id) || {
+      id:a.candidate_id, name:a.candidate_name, vle_id:a.vle_id,
+      state:a.vle_location, district:a.vle_district,
+      project:a.project_code, apps:[]
+    };
+    c.apps.push(a);
+    m.set(a.candidate_id,c);
+  });
   return [...m.values()].map(c => {
-    c.apps.sort((x,y) => {
-      const xi = stageIdx(x.status), yi = stageIdx(y.status);
-      return yi-xi || String(x.company_name).localeCompare(y.company_name);
-    });
-    c.best = Math.max(-1, ...c.apps.map(a => stageIdx(a.status)));
-    c.top = c.apps[0];
+    c.apps.sort((a,b) =>
+      String(a.company_name||"").localeCompare(String(b.company_name||"")) ||
+      String(a.internship_id||"").localeCompare(String(b.internship_id||""))
+    );
     return c;
   });
 }
 function summarise(cands, apps){
-  const counts = STAGE_KEYS.map(()=>0);
-  cands.forEach(c => { if (c.best >= 0) counts[c.best]++; });
-  return {counts, people:cands.length, records:apps.length, verified:counts[5], selected:counts[2]+counts[3]+counts[4], applied:counts[0]+counts[1]};
+  const counts = [0,0,0];
+  apps.forEach(a => {
+    const i = stageIdx(a.status);
+    if (i >= 0) counts[i]++;
+  });
+  return {
+    counts, people:cands.length, records:apps.length,
+    applied:counts[0], selected:counts[1], rejected:counts[2]
+  };
 }
 
 /* ---------- data access (server or embedded demo) ---------- */
@@ -448,7 +479,12 @@ function renderChrome(){
 }
 $("#langs").addEventListener("click", e => { const b = e.target.closest("[data-lang]"); if(!b) return; S.lang = b.dataset.lang; store.set("pmis.lang", S.lang); render(); });
 $("#logout").addEventListener("click", logout);
-$("#speak").addEventListener("click", () => { if (S.data){ const s = summarise(S.cands, S.data.applications); speak(t("say",{n:s.people,j:s.verified,o:s.selected,a:s.applied})); } });
+$("#speak").addEventListener("click", () => {
+  if (S.data) {
+    const s = summarise(S.cands, S.data.applications);
+    speak(`Namaste. ${s.people} unique candidates and ${s.records} applications. Applied: ${s.applied}. Selected: ${s.selected}. Rejected: ${s.rejected}.`);
+  }
+});
 
 function logout(){ Object.assign(S,{token:null,role:null,me:null,data:null,cands:[],overview:null,err:""}); ["pmis.token","pmis.role","pmis.me"].forEach(k=>sess.set(k,null)); resetFilters(); render(); }
 function resetFilters(){ S.filter = {stage:null, company:null, q:""}; S.coAll=false; }
@@ -501,214 +537,273 @@ async function load(vle){
 }
 
 /* ---------- shared pieces ---------- */
-function ring(j, n){
-  const r = 26, c = 2*Math.PI*r, p = n ? j/n : 0;
-  return `<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="${r}" fill="none" stroke="var(--surface)" stroke-width="9"/>
-   <circle cx="32" cy="32" r="${r}" fill="none" stroke="var(--s6)" stroke-width="9" stroke-linecap="round" stroke-dasharray="${(c*p).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 32 32)"/>
-   <text x="32" y="37" text-anchor="middle" font-size="15" font-weight="800" fill="var(--ink)" font-family="Baloo 2, sans-serif">${Math.round(p*100)}%</text></svg>`;
-}
-function road(s, clickable){
-  const tag = clickable ? "button" : "div";
-  return `<div class="road"><ol>${STAGE_KEYS.map((_,i)=>`<li><${tag} class="stop ${s.counts[i]?"":"zero"}" ${clickable?`data-stage="${i}" aria-pressed="${S.filter.stage===i}"`:""} style="${cv(i)}">
-      <span class="dot">${ic("s"+(i+1))}<span class="step">${i+1}</span></span>
-      <span class="txt"><span class="lbl">${stLabel(i)}</span><br><span class="pct num">${pct(s.counts[i],s.people)}%</span></span>
-      <b class="num">${s.counts[i]}</b></${tag}></li>`).join("")}</ol>
-    <div class="bar100" aria-hidden="true">${s.counts.map((c,i)=>c?`<i style="${cv(i)};width:${c/s.people*100}%"></i>`:"").join("")}</div></div>`;
-}
-const stackBar = counts => { const n = counts.reduce((a,b)=>a+b,0)||1; return `<span class="sbar">${counts.map((c,i)=>c?`<i style="${cv(i)};width:${c/n*100}%"></i>`:"").join("")}</span>`; };
-const badge = i => `<span class="badge" style="${cv(i)}">${ic("s"+(i+1))}${stLabel(i)}</span>`;
-const track = (i, cls="") => `<span class="track ${cls}" aria-hidden="true" style="${cv(i)}">${STAGE_KEYS.map((_,j)=>`<i class="${j<=i?"on":""}"></i>`).join("")}</span>`;
-function appRow(a, isBest){
+const stackBar = counts => {
+  const n = counts.reduce((a,b)=>a+b,0)||1;
+  return `<span class="sbar">${counts.map((c,i)=>c?`<i style="${cv(i)};width:${c/n*100}%"></i>`:"").join("")}</span>`;
+};
+const badge = i => `<span class="badge" style="${cv(i)}">${stLabel(i)}</span>`;
+function appRow(a){
   const i = stageIdx(a.status);
-  const status = i >= 0 ? badge(i) : `<span class="badge">${esc(a.status||"Not Considered")}</span>`;
-  const progress = i >= 0 ? track(i,"sm") : "";
-  const source = a.source_status && a.source_status !== a.status
-    ? `<span class="tag">Source: ${esc(a.source_status)}</span>`
-    : "";
-
+  const status = i >= 0 ? badge(i) : `<span class="badge">${esc(canonicalStatus(a.status))}</span>`;
   return `<li class="app-row"${i>=0?` style="${cv(i)}"`:""}>
-    <span class="top-line"><b>${esc(a.company_name)}</b>${isBest&&i>=0?`<span class="best">${t("furthest")}</span>`:""}</span>
-    <span class="top-line"><span class="mono">${esc(a.internship_id)}</span>${status}</span>
-    ${source}${progress}</li>`;
+    <span class="top-line"><b>${esc(a.company_name||"—")}</b>${status}</span>
+    <span class="mono">${esc(a.internship_id||"—")}</span>
+  </li>`;
 }
 
 /* ---------- VLE dashboard ---------- */
 function renderDashboard(){
-  const D = S.data, apps = D.applications, s = summarise(S.cands, apps);
+  const D = S.data;
+  const apps = D.applications || [];
+  const s = summarise(S.cands,apps);
   const coMap = new Map();
-  apps.forEach(a => { const k=a.company_name||"—"; const v=coMap.get(k)||{n:0,c:[0,0,0,0,0,0]}; v.n++; const si=stageIdx(a.status); if(si>=0) v.c[si]++; coMap.set(k,v); });
-  const cos = [...coMap.entries()].sort((a,b)=>b[1].n-a[1].n || a[0].localeCompare(b[0]));
+
+  apps.forEach(a => {
+    const k = a.company_name || "—";
+    const v = coMap.get(k) || {n:0,c:[0,0,0]};
+    v.n++;
+    const i = stageIdx(a.status);
+    if (i >= 0) v.c[i]++;
+    coMap.set(k,v);
+  });
+
+  const cos = [...coMap.entries()].sort((a,b)=>b[1].n-a[1].n);
   const shownCos = S.coAll ? cos : cos.slice(0,8);
   const projects = [...new Set(apps.map(a=>a.project_code).filter(Boolean))];
-  const place = [D.vle.district, D.vle.location].filter(Boolean).join(", ");
+  const place = [D.vle.district,D.vle.location].filter(Boolean).join(", ");
 
   app.innerHTML = `
-  ${S.role==="admin" ? `<div class="crumb"><button class="btn" id="backAll">${ic("back")} Project overview</button></div>` : ""}
-  <section class="hero">
-    <div class="hello">
-      <div class="who"><span>${t("hello")} 🙏</span><span class="tag mono">${esc(D.vle.vle_id)}</span>
-        ${place?`<span class="tag">${ic("pin")} ${esc(place)}</span>`:""}
-        ${projects.length===1?`<span class="tag">${ic("tag")} <span class="mono">${esc(projects[0])}</span></span>`:""}</div>
-      <div class="big"><b class="num">${s.people}</b><span>${t("people")}</span></div>
-    </div>
-    <div class="summary">
-      <div class="tri">
-        <div style="--c:var(--s6)"><b class="num">${s.verified}</b><span>${t("m_verified")}</span></div>
-        <div style="--c:var(--s3)"><b class="num">${s.selected}</b><span>${t("m_selected")}</span></div>
-        <div style="--c:var(--s1)"><b class="num">${s.applied}</b><span>${t("m_applied")}</span></div>
+    ${S.role==="admin" ? `<div class="crumb"><button class="btn" id="backAll">${ic("back")} Project overview</button></div>` : ""}
+    <section class="hero">
+      <div class="hello">
+        <div class="who"><span>${t("hello")} 🙏</span><span class="tag mono">${esc(D.vle.vle_id)}</span>
+          ${place?`<span class="tag">${ic("pin")} ${esc(place)}</span>`:""}
+          ${projects.length===1?`<span class="tag">${ic("tag")} ${esc(projects[0])}</span>`:""}
+        </div>
+        <div class="big"><b class="num">${s.people}</b><span>Unique candidates</span></div>
+        <p class="hint">${s.records} internship applications</p>
       </div>
-      <div class="goal">${ring(s.verified, s.people)}<p>${t("goal",{j:s.verified,n:s.people})}</p></div>
-    </div>
-  </section>
-
-  <section class="section" aria-labelledby="jh">
-    <div class="sec-head"><div><h2 id="jh">${t("journey")}</h2><p class="hint" style="margin:4px 0 0">${t("journeyNote")}</p></div><p>${t("tapStop")}</p></div>
-    ${road(s, true)}
-  </section>
-
-  <section class="section main">
-    <div>
-      <div class="sec-head"><h2>${t("find")}</h2></div>
-      <label class="finder" for="q">${ic("search")}<span class="sr">${t("find")}</span>
-        <input id="q" type="search" placeholder="${esc(t("findPh"))}" value="${esc(S.filter.q)}" autocomplete="off"></label>
-      <div class="active" id="active"></div>
-      <div class="cards" id="cards"></div>
-    </div>
-    <aside class="side">
-      <div class="panel"><h3>${ic("building")} ${t("companies")}</h3>
-        ${shownCos.map(([name,v])=>`<button class="co" data-co="${esc(name)}" aria-pressed="${S.filter.company===name}">
-          <span class="lm">${esc(initials(name))}</span><span style="min-width:0"><span class="nm">${esc(name)}</span>${stackBar(v.c)}</span>
-          <b class="num">${v.n}</b></button>`).join("")}
-        ${cos.length>8?`<button class="more" id="coMore">${S.coAll?t("less"):t("more")+" ("+cos.length+")"}</button>`:""}
+      <div class="summary">
+        <div class="tri">
+          ${STAGE_KEYS.map((name,i)=>`
+            <button class="status-card" data-stage="${i}" aria-pressed="${S.filter.stage===i}" style="${cv(i)}">
+              <b class="num">${s.counts[i]}</b><span>${stLabel(i)}</span>
+              <small>${pct(s.counts[i],s.records)}% of applications</small>
+            </button>`).join("")}
+        </div>
       </div>
-    </aside>
-  </section>
-  <div class="foot"><span>${t("updated")}: ${esc(D.updated||"—")}</span><span>PMIS – CSC Project · ${esc(D.vle.vle_id)}</span></div>`;
+    </section>
 
-  app.querySelectorAll(".stop").forEach(b => b.addEventListener("click", () => { const i=+b.dataset.stage; S.filter.stage = S.filter.stage===i?null:i; refresh(); }));
-  app.querySelectorAll(".co").forEach(b => b.addEventListener("click", () => { const c=b.dataset.co; S.filter.company = S.filter.company===c?null:c; refresh(); }));
-  $("#coMore")?.addEventListener("click", () => { S.coAll=!S.coAll; render(); });
-  $("#backAll")?.addEventListener("click", () => load());
-  $("#q").addEventListener("input", e => { S.filter.q = e.target.value; renderList(); });
+    <section class="section main">
+      <div>
+        <div class="sec-head"><h2>${t("find")}</h2></div>
+        <label class="finder" for="q">${ic("search")}<span class="sr">${t("find")}</span>
+          <input id="q" type="search" placeholder="${esc(t("findPh"))}" value="${esc(S.filter.q)}" autocomplete="off">
+        </label>
+        <div class="active" id="active"></div>
+        <div class="cards" id="cards"></div>
+      </div>
+      <aside class="side">
+        <div class="panel"><h3>${ic("building")} ${t("companies")}</h3>
+          ${shownCos.map(([name,v])=>`
+            <button class="co" data-co="${esc(name)}" aria-pressed="${S.filter.company===name}">
+              <span class="lm">${esc(initials(name))}</span>
+              <span style="min-width:0"><span class="nm">${esc(name)}</span>${stackBar(v.c)}</span>
+              <b class="num">${v.n}</b>
+            </button>`).join("")}
+          ${cos.length>8?`<button class="more" id="coMore">${S.coAll?t("less"):t("more")+" ("+cos.length+")"}</button>`:""}
+        </div>
+      </aside>
+    </section>
+    <div class="foot"><span>${t("updated")}: ${esc(D.updated||"—")}</span><span>PMIS – CSC Project · ${esc(D.vle.vle_id)}</span></div>`;
+
+  app.querySelectorAll(".status-card").forEach(b => b.addEventListener("click",()=>{
+    const i=+b.dataset.stage;
+    S.filter.stage=S.filter.stage===i?null:i;
+    refresh();
+  }));
+  app.querySelectorAll(".co").forEach(b=>b.addEventListener("click",()=>{
+    const c=b.dataset.co;
+    S.filter.company=S.filter.company===c?null:c;
+    refresh();
+  }));
+  $("#coMore")?.addEventListener("click",()=>{S.coAll=!S.coAll;render();});
+  $("#backAll")?.addEventListener("click",()=>load());
+  $("#q").addEventListener("input",e=>{S.filter.q=e.target.value;renderList();});
   renderList();
 }
+
 function refresh(){
-  app.querySelectorAll(".stop").forEach(b => b.setAttribute("aria-pressed", S.filter.stage===+b.dataset.stage));
-  app.querySelectorAll(".co").forEach(b => b.setAttribute("aria-pressed", S.filter.company===b.dataset.co));
+  app.querySelectorAll(".status-card").forEach(b=>
+    b.setAttribute("aria-pressed",S.filter.stage===+b.dataset.stage));
+  app.querySelectorAll(".co").forEach(b=>
+    b.setAttribute("aria-pressed",S.filter.company===b.dataset.co));
   renderList();
-  $("#q").scrollIntoView({behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block:"start"});
 }
+
 function filtered(){
-  const f = S.filter, q = f.q.trim().toLowerCase();
-  return S.cands.filter(c =>
-    (f.stage===null || c.best===f.stage) &&
-    (f.company===null || c.apps.some(a => (a.company_name||"—")===f.company)) &&
-    (!q || c.name.toLowerCase().includes(q) || c.id.toLowerCase().includes(q) || c.apps.some(a => a.internship_id.toLowerCase().includes(q)))
-  ).sort((a,b)=>b.best-a.best || a.name.localeCompare(b.name));
+  const f=S.filter,q=f.q.trim().toLowerCase();
+  return S.cands.filter(c=>{
+    const matchingApps=c.apps.filter(a=>
+      (f.stage===null || stageIdx(a.status)===f.stage) &&
+      (f.company===null || (a.company_name||"—")===f.company) &&
+      (!q || String(a.internship_id||"").toLowerCase().includes(q) ||
+       String(a.company_name||"").toLowerCase().includes(q))
+    );
+    c.visibleApps=matchingApps;
+    return matchingApps.length>0 &&
+      (!q || String(c.name||"").toLowerCase().includes(q) ||
+       String(c.id||"").toLowerCase().includes(q) || matchingApps.length>0);
+  }).sort((a,b)=>String(a.name||"").localeCompare(String(b.name||"")));
 }
+
 function renderList(){
-  const list = filtered(), f = S.filter, pills = [];
-  if (f.stage!==null) pills.push(`<button class="pill" data-clear="stage" style="${cv(f.stage)}">${stLabel(f.stage)}<span class="x">${ic("x")}</span></button>`);
-  if (f.company) pills.push(`<button class="pill" data-clear="company">${esc(f.company)}<span class="x">${ic("x")}</span></button>`);
-  $("#active").innerHTML = `<span class="count">${t("showing",{n:list.length})}</span>${pills.length?pills.join(""):`<span class="hint">· ${t("everyone")}</span>`}`;
-  $("#active").querySelectorAll("[data-clear]").forEach(b => b.addEventListener("click", () => { S.filter[b.dataset.clear] = null; refresh(); }));
-  const q = f.q.trim().toLowerCase();
-  $("#cards").innerHTML = list.length ? list.map(c => { const i=c.best, vi=Math.max(0,i), k=S.cands.indexOf(c), multi=c.apps.length>1;
-    const hit = q && c.apps.some(a=>a.internship_id.toLowerCase().includes(q)) && !c.top.internship_id.toLowerCase().includes(q);
-    return `<article class="card" style="${cv(vi)}">
-      <button class="card-open" data-k="${k}">
-        <span class="row"><span class="av">${esc(initials(c.name))}</span>
-          <span style="min-width:0;display:grid"><h3>${esc(c.name)}</h3><span class="cmp">${ic("building")}<span>${esc(c.top.company_name)}${multi?` +${c.apps.length-1}`:""}</span></span></span></span>
-        ${i>=0?track(i):""}
-        <span class="now">${i>=0?`${badge(i)}<span class="hint">${t("step",{i:i+1})}</span>`:`<span class="badge">${esc(c.top.status||"Not Considered")}</span>`}</span>
-        <span class="ids"><span>${t("candId")}</span><span class="mono">${esc(c.id)}</span><span>${t("internId")}</span><span class="mono">${esc(c.top.internship_id)}</span></span>
-      </button>
-      ${multi?`<details class="apps"${hit?" open":""}><summary>${t("nApps",{n:c.apps.length})}<span class="chev">${ic("chev")}</span></summary>
-        <ul>${c.apps.map((a,j)=>appRow(a,j===0)).join("")}</ul></details>`:""}
-    </article>`}).join("") : `<div class="empty">${t("none")}</div>`;
-  $("#cards").querySelectorAll(".card-open").forEach(b => b.addEventListener("click", () => openCandidate(S.cands[+b.dataset.k])));
+  const list=filtered(),f=S.filter,pills=[];
+  if(f.stage!==null)pills.push(`<button class="pill" data-clear="stage" style="${cv(f.stage)}">${stLabel(f.stage)} ${ic("x")}</button>`);
+  if(f.company)pills.push(`<button class="pill" data-clear="company">${esc(f.company)} ${ic("x")}</button>`);
+  $("#active").innerHTML=`<span class="count">${list.length} candidates · ${list.reduce((n,c)=>n+c.visibleApps.length,0)} applications</span>${pills.join("")}`;
+  $("#active").querySelectorAll("[data-clear]").forEach(b=>b.addEventListener("click",()=>{
+    S.filter[b.dataset.clear]=null;refresh();
+  }));
+  $("#cards").innerHTML=list.length?list.map(c=>`
+    <article class="card">
+      <div class="row">
+        <span class="av">${esc(initials(c.name))}</span>
+        <span style="min-width:0"><h3>${esc(c.name)}</h3><span class="mono">${esc(c.id)}</span></span>
+      </div>
+      <p class="hint">${c.visibleApps.length} matching application(s)</p>
+      <ul class="dl-apps">${c.visibleApps.map(appRow).join("")}</ul>
+      <button class="more" data-k="${S.cands.indexOf(c)}">View candidate details</button>
+    </article>`).join(""):`<div class="empty">${t("none")}</div>`;
+  $("#cards").querySelectorAll("[data-k]").forEach(b=>
+    b.addEventListener("click",()=>openCandidate(S.cands[+b.dataset.k])));
 }
+
 function openCandidate(c){
-  const i = c.best, vi = Math.max(0,i), a = c.top;
-  $("#dlgBody").innerHTML = `
-    <div class="dl-head" style="${cv(vi)}"><span class="av">${esc(initials(c.name))}</span>
-      <div style="min-width:0"><h2>${esc(c.name)}</h2><span class="hint mono">${t("candId")}: ${esc(c.id)}</span></div></div>
-    ${i>=0?`<h3>${t("furthest")}: ${esc(a.company_name)}</h3>`:`<h3>${esc(a.status||"Not Considered")}</h3>`}
-    ${i>=0?`<ol class="steps">${STAGE_KEYS.map((_,j)=>`<li class="${j<i?"done":j===i?"cur":"up"}" style="${cv(i)}"><span class="d">${ic("s"+(j+1))}</span><span>${stLabel(j)}</span></li>`).join("")}</ol>
-    <p style="margin:0;font-weight:700;color:var(--s${i+1})">${i===VERIFIED?"✓ "+t("done"):t("next",{s:stLabel(i+1)})}</p>`:""}
-    ${c.apps.length>1?`<h3>${t("allApps")} (${c.apps.length})</h3><ul class="dl-apps">${c.apps.map((x,j)=>appRow(x,j===0)).join("")}</ul>`:""}
-    <div class="facts">
-      <div><span>${t("internId")}</span><b class="mono">${esc(a.internship_id)}</b></div>
-      <div><span>${t("project")}</span><b class="mono">${esc(a.project_code||"—")}</b></div>
-      <div><span>${t("district")}</span><b>${esc(a.vle_district||"—")}</b></div>
-      <div><span>${t("state")}</span><b>${esc(a.vle_location||"—")}</b></div>
-      <div><span>${t("vleId")}</span><b class="mono">${esc(a.vle_id)}</b></div>
+  const apps=c.apps;
+  const a=apps[0]||{};
+  $("#dlgBody").innerHTML=`
+    <div class="dl-head"><span class="av">${esc(initials(c.name))}</span>
+      <div><h2>${esc(c.name)}</h2><span class="hint mono">${t("candId")}: ${esc(c.id)}</span></div>
     </div>
-    <div class="dl-foot"><button class="btn" id="dSpeak">${ic("speak")} ${t("listen")}</button><button class="btn primary" id="dClose">${t("close")}</button></div>`;
-  const d = $("#dlg");
-  $("#dClose").onclick = () => d.close();
-  $("#dSpeak").onclick = () => speak(t("sayOne",{name:c.name,k:c.apps.length,s:i>=0?stLabel(i):(a.status||"Not Considered"),c:a.company_name}));
-  d.onclick = e => { if (e.target === d) d.close(); };
-  d.showModal ? d.showModal() : d.setAttribute("open","");
+    <h3>${t("allApps")} (${apps.length})</h3>
+    <ul class="dl-apps">${apps.map(appRow).join("")}</ul>
+    <div class="facts">
+      <div><span>${t("district")}</span><b>${esc(c.district||"—")}</b></div>
+      <div><span>${t("state")}</span><b>${esc(c.state||"—")}</b></div>
+      <div><span>${t("vleId")}</span><b class="mono">${esc(c.vle_id||"—")}</b></div>
+    </div>
+    <div class="dl-foot"><button class="btn primary" id="dClose">${t("close")}</button></div>`;
+  const d=$("#dlg");
+  $("#dClose").onclick=()=>d.close();
+  d.onclick=e=>{if(e.target===d)d.close();};
+  d.showModal?d.showModal():d.setAttribute("open","");
 }
 
 /* ---------- admin: project / state / district overview ---------- */
 function renderAdmin(){
-  const all = S.overview.applications, f = S.af;
-  const states = [...new Set(all.map(a=>a.vle_location||"—"))].sort();
-  const districts = [...new Set(all.filter(a=>!f.state || (a.vle_location||"—")===f.state).map(a=>a.vle_district||"—"))].sort();
-  if (f.district && !districts.includes(f.district)) f.district = "";
-  const apps = all.filter(a => (!f.state || (a.vle_location||"—")===f.state) && (!f.district || (a.vle_district||"—")===f.district));
-  const cands = groupCandidates(apps), s = summarise(cands, apps);
-  const vleCount = new Set(apps.map(a=>a.vle_id)).size;
-  const level = !f.state ? "state" : !f.district ? "district" : null;
-  const groupBy = (key) => { const m = new Map(); cands.forEach(c => { const k = c[key]||"—"; const g = m.get(k)||{k, vles:new Set(), counts:[0,0,0,0,0,0], n:0}; g.vles.add(c.vle_id); if(c.best>=0) g.counts[c.best]++; g.n++; m.set(k,g); }); return [...m.values()].sort((a,b)=>b.n-a.n); };
-  const areaRows = level ? groupBy(level) : [];
-  const vleRows = (() => { const m = new Map(); cands.forEach(c => { const g = m.get(c.vle_id)||{id:c.vle_id, state:c.state, district:c.district, counts:[0,0,0,0,0,0], n:0, apps:0}; if(c.best>=0) g.counts[c.best]++; g.n++; g.apps+=c.apps.length; m.set(c.vle_id,g); }); return [...m.values()].sort((a,b)=>b.n-a.n); })();
-  const scope = [f.district, f.state].filter(Boolean).join(", ") || "All states";
-  const legend = `<div class="legend">${STAGE_KEYS.map((_,i)=>`<span style="${cv(i)}"><i></i>${stLabel(i)}</span>`).join("")}</div>`;
+  const all=S.overview.applications||[],f=S.af;
+  const states=[...new Set(all.map(a=>a.vle_location||"—"))].sort();
+  const districts=[...new Set(all.filter(a=>!f.state||(a.vle_location||"—")===f.state).map(a=>a.vle_district||"—"))].sort();
+  if(f.district&&!districts.includes(f.district))f.district="";
+  const apps=all.filter(a=>
+    (!f.state||(a.vle_location||"—")===f.state)&&
+    (!f.district||(a.vle_district||"—")===f.district));
+  const cands=groupCandidates(apps),s=summarise(cands,apps);
+  const vleCount=new Set(apps.map(a=>a.vle_id)).size;
+  const level=!f.state?"state":!f.district?"district":null;
 
-  app.innerHTML = `
-  <section class="section">
-    <div class="sec-head"><div><h2>Project overview</h2><p class="hint" style="margin:4px 0 0">${esc(scope)} · data updated ${esc(S.overview.updated||"—")}</p></div></div>
-    <div class="filters">
-      <label>State<select id="fState"><option value="">All states</option>${states.map(x=>`<option ${x===f.state?"selected":""}>${esc(x)}</option>`).join("")}</select></label>
-      <label>District<select id="fDist"><option value="">All districts</option>${districts.map(x=>`<option ${x===f.district?"selected":""}>${esc(x)}</option>`).join("")}</select></label>
-      <button class="btn" id="fReset">Reset</button>
-    </div>
-    <div class="kpis">
-      <div class="kpi"><b class="num">${vleCount}</b><span>VLEs</span></div>
-      <div class="kpi"><b class="num">${s.people}</b><span>Candidates</span><small>${s.records} applications</small></div>
-      <div class="kpi" style="--c:var(--s6)"><b class="num">${s.verified}</b><span>Joining verified</span><small>${pct(s.verified,s.people)}% of candidates</small></div>
-      <div class="kpi" style="--c:var(--s3)"><b class="num">${s.selected}</b><span>Selected, not yet joined</span><small>${pct(s.selected,s.people)}%</small></div>
-      <div class="kpi" style="--c:var(--s1)"><b class="num">${s.applied}</b><span>Applied to internships</span><small>${pct(s.applied,s.people)}%</small></div>
-      <div class="kpi"><b class="num">${s.people?(s.records/s.people).toFixed(1):"0"}</b><span>Applications per candidate</span></div>
-    </div>
-  </section>
-  <section class="section"><div class="sec-head"><h2>Candidates by furthest step</h2><p>${esc(scope)}</p></div>${road(s,false)}</section>
-  ${level?`<section class="section"><div class="sec-head"><h2>By ${level}</h2><p>Click a row to drill down</p></div>
-    <div class="tbl-wrap"><table><thead><tr><th>${level==="state"?"State":"District"}</th><th class="n">VLEs</th><th class="n">Candidates</th><th>Furthest step mix</th><th class="n">Joining verified</th></tr></thead>
-    <tbody>${areaRows.map(g=>`<tr data-area="${esc(g.k)}"><td><b>${esc(g.k)}</b></td><td class="n">${g.vles.size}</td><td class="n">${g.n}</td><td>${stackBar(g.counts)}</td><td class="n"><b>${g.counts[5]}</b> <span class="hint">(${pct(g.counts[5],g.n)}%)</span></td></tr>`).join("")}</tbody></table></div>${legend}</section>`:""}
-  <section class="section"><div class="sec-head"><h2>VLEs</h2><p>Click a VLE to open their dashboard</p></div>
-    <div class="tbl-wrap"><table><thead><tr><th>VLE ID</th><th>District</th><th>State</th><th class="n">Candidates</th><th class="n">Applications</th><th>Furthest step mix</th><th class="n">Joining verified</th></tr></thead>
-    <tbody>${vleRows.map(v=>`<tr data-vle="${esc(v.id)}"><td class="mono"><button class="linkish mono">${esc(v.id)}</button></td><td>${esc(v.district||"—")}</td><td>${esc(v.state||"—")}</td><td class="n">${v.n}</td><td class="n">${v.apps}</td><td>${stackBar(v.counts)}</td><td class="n"><b>${v.counts[5]}</b> <span class="hint">(${pct(v.counts[5],v.n)}%)</span></td></tr>`).join("")}</tbody></table></div>${legend}</section>
-  <section class="section"><div class="panel">
-    <h3>${ic("up")} Upload new PMIS export</h3>
-    <p class="note" style="margin:0">Replaces all application records. Headers needed: Candidate Id, Candidate Name, Internship Id, Company Name, Application Status, VLE ID, VLE Location (state), VLE District, Project Code. Uploads made here last until the server restarts; for a permanent update, replace <span class="mono">data/sample_PMIS.xlsx</span> in GitHub.</p>
-    <div class="upload"><input type="file" id="xl" accept=".xlsx"><button class="btn" id="upBtn" ${DEMO?"disabled":""}>Upload</button></div>
-    <div class="note" id="upMsg">${DEMO?"Upload works on the hosted app.":""}</div>
-  </div></section>`;
+  const groupBy=key=>{
+    const m=new Map();
+    apps.forEach(a=>{
+      const k=(key==="state"?a.vle_location:a.vle_district)||"—";
+      const g=m.get(k)||{k,vles:new Set(),candidates:new Set(),counts:[0,0,0],apps:0};
+      g.vles.add(a.vle_id);g.candidates.add(a.candidate_id);g.apps++;
+      const i=stageIdx(a.status);if(i>=0)g.counts[i]++;
+      m.set(k,g);
+    });
+    return [...m.values()].sort((a,b)=>b.apps-a.apps);
+  };
+  const areaRows=level?groupBy(level):[];
+  const vleMap=new Map();
+  apps.forEach(a=>{
+    const g=vleMap.get(a.vle_id)||{
+      id:a.vle_id,state:a.vle_location,district:a.vle_district,
+      candidates:new Set(),counts:[0,0,0],apps:0
+    };
+    g.candidates.add(a.candidate_id);g.apps++;
+    const i=stageIdx(a.status);if(i>=0)g.counts[i]++;
+    vleMap.set(a.vle_id,g);
+  });
+  const vleRows=[...vleMap.values()].sort((a,b)=>b.apps-a.apps);
+  const scope=[f.district,f.state].filter(Boolean).join(", ")||"All states";
 
-  $("#fState").onchange = e => { S.af.state = e.target.value; S.af.district = ""; renderAdmin(); };
-  $("#fDist").onchange = e => { S.af.district = e.target.value; renderAdmin(); };
-  $("#fReset").onclick = () => { S.af = {state:"",district:""}; renderAdmin(); };
-  app.querySelectorAll("[data-area]").forEach(r => r.onclick = () => { if (level==="state"){ S.af.state = r.dataset.area; S.af.district=""; } else S.af.district = r.dataset.area; renderAdmin(); window.scrollTo({top:0}); });
-  app.querySelectorAll("[data-vle]").forEach(r => r.onclick = () => load(r.dataset.vle));
-  $("#upBtn").onclick = async () => {
-    const file = $("#xl").files[0]; if (!file) return;
-    $("#upMsg").textContent = "Uploading…";
-    try{ const r = await api.upload(file); $("#upMsg").textContent = `Loaded ${r.rows} applications from ${r.candidates} candidates across ${r.vles} VLEs.` + (r.warnings.length?` Warnings: ${r.warnings.slice(0,5).join("; ")}`:""); S.overview = await api.overview(); setTimeout(renderAdmin, 1800); }
-    catch(e){ $("#upMsg").textContent = e.message; }
+  app.innerHTML=`
+    <section class="section">
+      <div class="sec-head"><div><h2>Project overview</h2><p class="hint">${esc(scope)} · data updated ${esc(S.overview.updated||"—")}</p></div></div>
+      <div class="filters">
+        <label>State<select id="fState"><option value="">All states</option>${states.map(x=>`<option ${x===f.state?"selected":""}>${esc(x)}</option>`).join("")}</select></label>
+        <label>District<select id="fDist"><option value="">All districts</option>${districts.map(x=>`<option ${x===f.district?"selected":""}>${esc(x)}</option>`).join("")}</select></label>
+        <button class="btn" id="fReset">Reset</button>
+      </div>
+      <div class="kpis">
+        <div class="kpi"><b class="num">${vleCount}</b><span>VLEs</span></div>
+        <div class="kpi"><b class="num">${s.people}</b><span>Unique candidates</span></div>
+        <div class="kpi"><b class="num">${s.records}</b><span>Total applications</span></div>
+        ${STAGE_KEYS.filter(name => name !== "Applied").map(name => { const i = STAGE_KEYS.indexOf(name); return `<div class="kpi" style="${cv(i)}"><b class="num">${s.counts[i]}</b><span>${stLabel(i)}</span><small>${pct(s.counts[i],s.records)}% of applications</small></div>`; }).join("")}
+      </div>
+    </section>
+    ${level?`
+      <section class="section">
+        <div class="sec-head"><h2>Applications by ${level}</h2><p>Click a row to drill down</p></div>
+        <div class="tbl-wrap"><table><thead><tr>
+          <th>${level==="state"?"State":"District"}</th><th>VLEs</th><th>Candidates</th><th>Applications</th>
+          <th>Applied</th><th>Selected</th><th>Rejected</th>
+        </tr></thead><tbody>
+        ${areaRows.map(g=>`<tr data-area="${esc(g.k)}"><td><b>${esc(g.k)}</b></td>
+          <td class="n">${g.vles.size}</td><td class="n">${g.candidates.size}</td><td class="n">${g.apps}</td>
+          ${g.counts.map((n,i)=>`<td class="n">${n} <span class="hint">(${pct(n,g.apps)}%)</span></td>`).join("")}
+        </tr>`).join("")}
+        </tbody></table></div>
+      </section>`:""}
+    <section class="section">
+      <div class="sec-head"><h2>VLE application breakdown</h2><p>Click a VLE to open their dashboard</p></div>
+      <div class="tbl-wrap"><table><thead><tr>
+        <th>VLE ID</th><th>District</th><th>State</th><th>Candidates</th><th>Applications</th>
+        <th>Applied</th><th>Selected</th><th>Rejected</th>
+      </tr></thead><tbody>
+      ${vleRows.map(v=>`<tr data-vle="${esc(v.id)}">
+        <td class="mono"><button class="linkish mono">${esc(v.id)}</button></td>
+        <td>${esc(v.district||"—")}</td><td>${esc(v.state||"—")}</td>
+        <td class="n">${v.candidates.size}</td><td class="n">${v.apps}</td>
+        ${v.counts.map((n,i)=>`<td class="n">${n} <span class="hint">(${pct(n,v.apps)}%)</span></td>`).join("")}
+      </tr>`).join("")}
+      </tbody></table></div>
+    </section>
+    <section class="section"><div class="panel">
+      <h3>${ic("up")} Upload new PMIS export</h3>
+      <p class="note" style="margin:0">Matching applications are updated using Candidate ID + Internship ID. New application pairs are added. Existing applications absent from the upload are not deleted. Headers needed: Candidate Id, Candidate Name, Internship Id, Company Name, Application Status, VLE ID, VLE Location (state), VLE District, Project Code.</p>
+      <div class="upload"><input type="file" id="xl" accept=".xlsx,.csv"><button class="btn" id="upBtn" ${DEMO?"disabled":""}>Upload</button></div>
+      <div class="note" id="upMsg">${DEMO?"Upload works on the hosted app.":""}</div>
+    </div></section>`;
+
+  $("#fState").onchange=e=>{S.af.state=e.target.value;S.af.district="";renderAdmin();};
+  $("#fDist").onchange=e=>{S.af.district=e.target.value;renderAdmin();};
+  $("#fReset").onclick=()=>{S.af={state:"",district:""};renderAdmin();};
+  app.querySelectorAll("[data-area]").forEach(r=>r.onclick=()=>{
+    if(level==="state"){S.af.state=r.dataset.area;S.af.district="";}
+    else S.af.district=r.dataset.area;
+    renderAdmin();window.scrollTo({top:0});
+  });
+  app.querySelectorAll("[data-vle]").forEach(r=>r.onclick=()=>load(r.dataset.vle));
+  $("#upBtn").onclick=async()=>{
+    const file=$("#xl").files[0];if(!file)return;
+    $("#upMsg").textContent="Uploading…";
+    try{
+      const r=await api.upload(file);
+      $("#upMsg").textContent=`Loaded ${r.rows} applications from ${r.candidates} candidates across ${r.vles} VLEs.`;
+      S.overview=await api.overview();setTimeout(renderAdmin,1800);
+    }catch(e){$("#upMsg").textContent=e.message;}
   };
 }
 
