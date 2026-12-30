@@ -21,15 +21,35 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False
 
 class Base(DeclarativeBase): pass
 
-STAGES = ["Applied", "Shortlisted", "Selected", "Offer Letter Received", "Offer Letter Accepted", "Joining Verified"]
-ALIASES = {"accepted":"Selected", "joined":"Joining Verified", "joining verified":"Joining Verified",
-           "offer letter received":"Offer Letter Received", "offer letter accepted":"Offer Letter Accepted",
-           "short listed":"Shortlisted", "selected by hr":"Selected"}
+STAGES = ["Applied", "Selected", "Rejected"]
+
+ALIASES = {
+    "applied": "Applied",
+    "applied by candidate": "Applied",
+    "waitlisted by hr": "Applied",
+
+    "shortlisted": "Selected",
+    "short listed": "Selected",
+    "selected": "Selected",
+    "selected by hr": "Selected",
+    "offer letter received": "Selected",
+    "offer letter accepted": "Selected",
+    "accepted": "Selected",
+    "joining verified": "Selected",
+    "joined": "Selected",
+
+    "rejected": "Rejected",
+    "rejected by hr": "Rejected",
+    "offer rejected by candidate": "Rejected",
+    "not considered": "Rejected",
+    "not considered by company": "Rejected",
+    "offer lapsed": "Rejected",
+}
+
 def normalise_status(value):
     v = " ".join(str(value or "").split())
-    for stage in STAGES:
-        if v.casefold() == stage.casefold(): return stage
     return ALIASES.get(v.casefold())
+
 
 class User(Base):
     __tablename__ = "users"
